@@ -1362,6 +1362,39 @@ async def test_get_access_token_raises_on_missing_token_variants(
 
 
 @pytest.mark.asyncio
+async def test_gql_query_does_not_log_response_headers(
+    config_na: MyAirConfig,
+    session: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A GraphQL query logs the response's status, never its headers.
+
+    Args:
+        config_na (MyAirConfig): Client configuration used by the query.
+        session (MagicMock): HTTP session stand-in supplied to the client.
+        caplog (pytest.LogCaptureFixture): Captured debug logs.
+        monkeypatch (pytest.MonkeyPatch): Patching fixture for JWT and the error check.
+    """
+    client = RESTClient(config_na, session)
+    client._auth.access_token = "access"
+    client._auth.id_token = "idtoken"
+    monkeypatch.setattr(
+        "custom_components.resmed_myair_sleep.client.graphql.jwt.decode",
+        lambda *a, **k: {"myAirCountryId": "US"},
+    )
+    response = make_mock_aiohttp_response(json_value={"data": {}}, headers={"Set-Cookie": "header-secret-value"})
+    response.__str__.return_value = "<ClientResponse(https://example.com) [200 OK]>\nSet-Cookie: header-secret-value\n"
+    session.post.return_value = make_mock_aiohttp_context_manager(response)
+    monkeypatch.setattr(MyAirAuthSession, "resmed_response_error_check", AsyncMock())
+
+    with caplog.at_level(logging.DEBUG):
+        await client._gql_query("op", "query")
+    assert "status: 200" in caplog.text
+    assert "header-secret-value" not in caplog.text
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("jwt_behavior", "post_json", "expect_exception", "expected_country"),
     [

@@ -72,7 +72,7 @@ class MyAirGraphQLClient:
             headers=headers,
             json=json_query,
         ) as records_res:
-            _LOGGER.debug("[gql_query] records_res: %s", records_res)
+            _LOGGER.debug("[gql_query] records_res status: %s", records_res.status)
             records_dict: dict[str, Any] = await records_res.json()
             _LOGGER.debug("[gql_query] records_dict: %s", redact_dict(records_dict))
             await MyAirAuthSession.resmed_response_error_check("gql_query", records_res, records_dict, initial)
