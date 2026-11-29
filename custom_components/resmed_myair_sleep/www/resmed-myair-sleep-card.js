@@ -1,4 +1,4 @@
-/*! resmed-myair-sleep-card 1.0.0 | MIT License */
+/*! resmed-myair-sleep-card 1.0.1 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -719,7 +719,7 @@ function timeline(options) {
 }
 
 // src/const.ts
-var CARD_VERSION = "1.0.0";
+var CARD_VERSION = "1.0.1";
 var DEFAULT_SCROLL_INDICATOR = "both";
 
 // src/data.ts

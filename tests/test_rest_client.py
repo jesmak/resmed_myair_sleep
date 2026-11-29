@@ -518,6 +518,69 @@ async def test_authn_check_variants(
         assert client._auth.mfa_url.startswith(expect_mfa_url_prefix)
 
 
+def test_rest_client_init_does_not_log_device_token(config_na: MyAirConfig, session: MagicMock, caplog: pytest.LogCaptureFixture) -> None:
+    """The config logged at setup hides the remembered-device token.
+
+    Args:
+        config_na (MyAirConfig): Base client configuration.
+        session (MagicMock): HTTP session stand-in supplied to the client.
+        caplog (pytest.LogCaptureFixture): Captured debug logs.
+    """
+    with caplog.at_level(logging.DEBUG):
+        RESTClient(config_na._replace(device_token="dt-secret-value"), session)
+    assert "[RESTClient init]" in caplog.text
+    assert "dt-secret-value" not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("method", "http_method", "json_value", "args"),
+    [
+        ("_get_initial_dt", "get", None, ()),
+        ("_authn_check", "post", {"status": AUTHN_SUCCESS, "sessionToken": "session"}, ()),
+        ("_trigger_mfa", "post", {}, ()),
+        ("_verify_mfa", "post", {"status": AUTHN_SUCCESS, "sessionToken": "session"}, ("123456",)),
+    ],
+)
+async def test_auth_steps_do_not_log_response_cookies(
+    config_na: MyAirConfig,
+    session: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    http_method: str,
+    json_value: dict[str, object] | None,
+    args: tuple[str, ...],
+) -> None:
+    """Auth steps log a response's status, never its headers and cookies.
+
+    aiohttp prints every response header in a response's string form, so
+    logging the response object would put Okta's cookies in the log.
+
+    Args:
+        config_na (MyAirConfig): Base client configuration.
+        session (MagicMock): HTTP session stand-in supplied to the client.
+        caplog (pytest.LogCaptureFixture): Captured debug logs.
+        monkeypatch (pytest.MonkeyPatch): Patching fixture for the error check.
+        method (str): Auth session step under test.
+        http_method (str): Session method the step calls.
+        json_value (dict[str, object] | None): Response payload for the step.
+        args (tuple[str, ...]): Arguments passed to the step.
+    """
+    set_cookie = "DT=dt-secret-value; Path=/, sid=sid-secret-value; Path=/"
+    response = make_mock_aiohttp_response(json_value=json_value, headers={"Set-Cookie": set_cookie})
+    response.__str__.return_value = f"<ClientResponse(https://example.com) [200 OK]>\nSet-Cookie: {set_cookie}\n"
+    getattr(session, http_method).return_value = make_mock_aiohttp_context_manager(response)
+    monkeypatch.setattr(MyAirAuthSession, "resmed_response_error_check", AsyncMock())
+    client = RESTClient(config_na, session)
+
+    with caplog.at_level(logging.DEBUG):
+        await getattr(client._auth, method)(*args)
+    assert "status: 200" in caplog.text
+    assert "dt-secret-value" not in caplog.text
+    assert "sid-secret-value" not in caplog.text
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("json_value", [{}, {"status": "UNKNOWN"}])
 async def test_authn_check_invalid_status_raises(

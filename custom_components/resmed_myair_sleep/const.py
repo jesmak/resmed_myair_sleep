@@ -26,6 +26,7 @@ AUTH_NEEDS_MFA = "MFA_REQUIRED"
 KEYS_TO_REDACT: list[str] = [
     "access_token",
     "Authorization",
+    "device_token",
     "email",
     "family_name",
     "firstName",

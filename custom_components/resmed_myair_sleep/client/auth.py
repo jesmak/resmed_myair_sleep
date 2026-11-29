@@ -406,7 +406,7 @@ class MyAirAuthSession:
             headers=headers,
             allow_redirects=False,
         ) as userinfo_res:
-            _LOGGER.debug("[is_email_verified] userinfo_res: %s", userinfo_res)
+            _LOGGER.debug("[is_email_verified] userinfo_res status: %s", userinfo_res.status)
             userinfo_dict: MutableMapping[str, Any] = await userinfo_res.json()
             _LOGGER.debug("[is_email_verified] introspect_dict: %s", redact_dict(userinfo_dict))
             await self.resmed_response_error_check("userinfo_query", userinfo_res, userinfo_dict)
@@ -461,7 +461,7 @@ class MyAirAuthSession:
             raise_for_status=False,
             allow_redirects=False,
         ) as initial_dt_res:
-            _LOGGER.debug("[get_initial_dt] initial_dt_res: %s", initial_dt_res)
+            _LOGGER.debug("[get_initial_dt] initial_dt_res status: %s", initial_dt_res.status)
 
         await self._extract_and_update_cookies(initial_dt_res.headers.getall("set-cookie", []))
 
@@ -486,7 +486,7 @@ class MyAirAuthSession:
         _LOGGER.debug("[is_access_token_active] introspect_query: %s", redact_dict(introspect_query))
 
         async with self._session.post(introspect_url, headers=headers, data=introspect_query, cookies=self._cookies) as introspect_res:
-            _LOGGER.debug("[is_access_token_active] introspect_res: %s", introspect_res)
+            _LOGGER.debug("[is_access_token_active] introspect_res status: %s", introspect_res.status)
             introspect_dict: MutableMapping[str, Any] = await introspect_res.json()
             _LOGGER.debug("[is_access_token_active] introspect_dict: %s", redact_dict(introspect_dict))
             await self.resmed_response_error_check("introspect_query", introspect_res, introspect_dict)
@@ -574,7 +574,7 @@ class MyAirAuthSession:
             json=json_query,
             cookies=self._cookies,
         ) as authn_res:
-            _LOGGER.debug("[authn_check] authn_res: %s", authn_res)
+            _LOGGER.debug("[authn_check] authn_res status: %s", authn_res.status)
             authn_dict: MutableMapping[str, Any] = await authn_res.json()
             _LOGGER.debug("[authn_check] authn_dict: %s", _safe_auth_log_payload(authn_dict))
             await self.resmed_response_error_check("authn", authn_res, authn_dict)
@@ -611,7 +611,7 @@ class MyAirAuthSession:
             json=json_query,
             cookies=self._cookies,
         ) as trigger_mfa_res:
-            _LOGGER.debug("[trigger_mfa] trigger_mfa_res: %s", trigger_mfa_res)
+            _LOGGER.debug("[trigger_mfa] trigger_mfa_res status: %s", trigger_mfa_res.status)
             trigger_mfa_dict: MutableMapping[str, Any] = await trigger_mfa_res.json()
             _LOGGER.debug(
                 "[trigger_mfa] trigger_mfa_dict: %s",
@@ -646,7 +646,7 @@ class MyAirAuthSession:
             json=json_query,
             cookies=self._cookies,
         ) as verify_mfa_res:
-            _LOGGER.debug("[verify_mfa] verify_mfa_res: %s", verify_mfa_res)
+            _LOGGER.debug("[verify_mfa] verify_mfa_res status: %s", verify_mfa_res.status)
             verify_mfa_dict: MutableMapping[str, Any] = await verify_mfa_res.json()
             _LOGGER.debug(
                 "[verify_mfa] verify_mfa_dict: %s",
@@ -710,7 +710,7 @@ class MyAirAuthSession:
             params=params_query,
             cookies=self._cookies,
         ) as code_res:
-            _LOGGER.debug("[get_access_token] code_res: %s", code_res)
+            _LOGGER.debug("[get_access_token] code_res status: %s", code_res.status)
             location = code_res.headers.get("location")
             if location is None:
                 raise ParsingError("Unable to get location from code_res")
@@ -757,7 +757,7 @@ class MyAirAuthSession:
             allow_redirects=False,
             cookies=self._cookies,
         ) as token_res:
-            _LOGGER.debug("[get_access_token] token_res: %s", token_res)
+            _LOGGER.debug("[get_access_token] token_res status: %s", token_res.status)
             token_dict: MutableMapping[str, Any] = await token_res.json()
             _LOGGER.debug("[get_access_token] token_dict: %s", redact_dict(token_dict))
             await self.resmed_response_error_check("get_access_token", token_res, token_dict)
