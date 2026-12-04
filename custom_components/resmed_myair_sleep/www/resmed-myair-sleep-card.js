@@ -859,8 +859,6 @@ var en_default = {
     temperature: "Temperature",
     humidity: "Humidity",
     none: "No line",
-    with_temperature: "+ Temperature",
-    with_humidity: "+ Humidity",
     nights: "{count} nights",
     empty: "No night has the bedroom's temperature or humidity yet.",
     average_ahi: "average AHI",
@@ -965,8 +963,6 @@ var fi_default = {
     temperature: "L\xE4mp\xF6tila",
     humidity: "Kosteus",
     none: "Ei viivaa",
-    with_temperature: "+ L\xE4mp\xF6tila",
-    with_humidity: "+ Kosteus",
     nights: "{count} y\xF6t\xE4",
     empty: "Yhdelt\xE4k\xE4\xE4n y\xF6lt\xE4 ei ole viel\xE4 makuuhuoneen l\xE4mp\xF6tilaa tai kosteutta.",
     average_ahi: "keskim\xE4\xE4r\xE4inen AHI",
@@ -1423,7 +1419,7 @@ var CHART_GAP_PX = 20;
 var LEGEND_SHARE = 0.3;
 var LEGEND_PADDING = 6;
 var FIGURE_GAP = 18;
-var SCROLLBAR_PX = 24;
+var SCROLLBAR_PX = 22;
 var MIN_HEIGHTS = {
   last_night: 184,
   bars: 224,
@@ -1816,7 +1812,7 @@ var ResmedMyairSleepCard = class extends i4 {
       ["none", ...ROOMS],
       line,
       (value) => this.picked = { ...this.picked, line: value },
-      (value) => this.text(value === "none" ? "room.none" : `room.with_${value}`)
+      (value) => this.text(`room.${value}`)
     )}
         `;
   }
@@ -2373,7 +2369,7 @@ var ResmedMyairSleepCard = class extends i4 {
                 }
                 /* Room between the content and the scrollbar, only where there is one, which markScrollers marks. */
                 ha-card.held .scroller.scrolls:not(.scroll-hidden) {
-                    padding-inline-end: 8px;
+                    padding-inline-end: 6px;
                     scrollbar-gutter: stable;
                 }
                 ha-card.held.spread .scroller {

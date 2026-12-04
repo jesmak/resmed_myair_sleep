@@ -40,8 +40,6 @@
         "temperature": "Temperature",
         "humidity": "Humidity",
         "none": "No line",
-        "with_temperature": "+ Temperature",
-        "with_humidity": "+ Humidity",
         "nights": "{count} nights",
         "empty": "No night has the bedroom's temperature or humidity yet.",
         "average_ahi": "average AHI",

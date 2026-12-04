@@ -40,8 +40,6 @@
         "temperature": "Lämpötila",
         "humidity": "Kosteus",
         "none": "Ei viivaa",
-        "with_temperature": "+ Lämpötila",
-        "with_humidity": "+ Kosteus",
         "nights": "{count} yötä",
         "empty": "Yhdeltäkään yöltä ei ole vielä makuuhuoneen lämpötilaa tai kosteutta.",
         "average_ahi": "keskimääräinen AHI",
