@@ -6,7 +6,7 @@ import { LitElement, css, html, nothing } from "lit";
 import type { CSSResultGroup, PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 
-import { barChart, scatter, timeline, tooltipPosition } from "./charts";
+import { AXIS, NUMBER_GAP, barChart, scatter, timeline, tooltipPosition } from "./charts";
 import type { Bar } from "./charts";
 import { CARD_VERSION, DEFAULT_SCROLL_INDICATOR } from "./const";
 import {
@@ -48,6 +48,12 @@ const MIN_CHART = 90;
 const MIN_SMALL_CHART = 40;
 /** The most each of a chart's gaps, to the part above and the part below, grows before the chart grows. */
 const CHART_GAP_PX = 20;
+/** The most of the scatter's height kept clear for its legend. A lower chart has it over its dots. */
+const LEGEND_SHARE = 0.3;
+const LEGEND_PADDING = 6;
+/** Between last night's two columns of figures, and the room a scrollbar and its gap may take from them. */
+const FIGURE_GAP = 18;
+const SCROLLBAR_PX = 24;
 
 /**
  * The least a card is held to, measured: a view drawing a chart keeps its header, the chart at its least and its foot,
@@ -118,6 +124,10 @@ export class ResmedMyairSleepCard extends LitElement {
     @state() private held = 0;
     /** A card of rows held less than a row taller than its content, which spreads its parts as on filled rows. */
     @state() private heldSpread = false;
+    /** The room the scatter's legend takes from its top. */
+    @state() private headroom = 0;
+    /** Last night's figures fit in two columns with their texts whole. */
+    @state() private paired = false;
     /** The night under the pointer in a bar chart, and where its tooltip goes in the card. */
     @state() private hovered?: { index: number; x: number; top: number; flip: boolean };
     private fetchedFor?: string;
@@ -256,7 +266,7 @@ export class ResmedMyairSleepCard extends LitElement {
             this.resizes?.observe(card);
             this.observed = card;
         }
-        if (![...changed.keys()].every((key) => ["extra", "gap", "filled", "held", "heldSpread", "hovered"].includes(String(key)))) {
+        if (![...changed.keys()].every((key) => ["extra", "gap", "filled", "hovered"].includes(String(key)))) {
             this.measureSoon();
         }
     }
@@ -447,7 +457,7 @@ export class ResmedMyairSleepCard extends LitElement {
                     : nothing
             }
             <div class="scroller part">
-                <div class="figures">
+                <div class="figures ${this.paired ? "paired" : ""}">
                     ${row("mdi:lungs", "AHI", this.number(night.ahi, 1), "ahi", night.ahi)}
                     ${row("mdi:timer-outline", this.text("metric.usage"), usage === undefined ? "–" : this.duration(usage), "usage", metricValue(night, "usage"))}
                     ${row("mdi:face-mask", this.text("metric.leak"), `${this.number(night.leak, 1)} L/min`, "leak", night.leak)}
@@ -510,6 +520,7 @@ export class ResmedMyairSleepCard extends LitElement {
                                   label: (value) => `${this.number(value, 0)}${line === "temperature" ? "°" : "%"}`,
                               },
                     number: (value) => this.number(value, value % 1 ? 1 : 0),
+                    unit: this.unit(metric),
                 })}
             </div>
             ${this.chips(
@@ -529,16 +540,15 @@ export class ResmedMyairSleepCard extends LitElement {
             ${METRICS.map(
                 (metric, index) =>
                     html`<div class="small part">
-                        <div class="small-label">
-                            ${this.text(`metric.${metric}`)}${metric === "usage" ? ", h" : metric === "leak" ? ", L/min" : ""}
-                        </div>
+                        <div class="small-label">${this.text(`metric.${metric}`)}</div>
                         ${barChart(this.barsOf(days, metric), {
                             width: this.width,
-                            height: height + (index === METRICS.length - 1 ? 16 : 0),
+                            height: height + (index === METRICS.length - 1 ? AXIS : 0),
                             hovered: this.hovered?.index,
                             goal: this.goal(metric),
                             dates: index === METRICS.length - 1 ? this.dateLabels(days.map(({ date }) => date)) : undefined,
                             number: (value) => this.number(value, value % 1 ? 1 : 0),
+                            unit: this.unit(metric),
                         })}
                     </div>`,
             )}
@@ -587,8 +597,8 @@ export class ResmedMyairSleepCard extends LitElement {
                         const skipped = Number(from.slice(8)) - 1;
                         return html`<div class="month">
                             <div class="month-name">${this.monthLabel(first)}</div>
+                            <div class="grid weekdays">${weekdays.map((day) => html`<div class="weekday">${day}</div>`)}</div>
                             <div class="grid">
-                                ${weekdays.map((day) => html`<div class="weekday">${day}</div>`)}
                                 ${Array.from({ length: weekday(from) }, () => html`<div></div>`)}
                                 ${Array.from({ length: length - skipped }, (_, index) => cell(addDays(from, index)))}
                             </div>
@@ -629,6 +639,11 @@ export class ResmedMyairSleepCard extends LitElement {
             >
                 ${label}
             </button>`;
+        const legend = html`<div class="legend inside">
+            ${entry("good", this.text("room.leak_below", { value: this.number(leak, 0) }))}
+            ${entry("high", `${this.number(leak, 0)}–${this.number(most, 0)}`)}
+            ${entry("bad", this.text("room.leak_over", { value: this.number(most, 0) }))}
+        </div>`;
         return html`
             ${this.head(this.text("view.room"), this.text("room.nights", { count: String(points.length) }))}
             ${this.chips(
@@ -653,18 +668,15 @@ export class ResmedMyairSleepCard extends LitElement {
                                   height: SCATTER_CHART + this.extra,
                                   step: roomStep(room),
                                   goal: limits.ahi_limit,
-                                  xTitle: `${this.text(`room.${room}`)}, ${room === "temperature" ? this.temperatureUnit() : "%"}`,
-                                  yTitle: this.text("metric.ahi"),
+                                  unit: this.text("metric.ahi"),
+                                  headroom: Math.min(this.headroom, LEGEND_SHARE * (SCATTER_CHART + this.extra - AXIS)),
+                                  legend,
                                   number: (value) => this.number(value, value % 1 ? 1 : 0),
+                                  xLabel: (value) => `${this.number(value, 0)}${room === "temperature" ? "°" : " %"}`,
                               },
                           )
                         : html`<div class="muted empty" style="height: ${SCATTER_CHART + this.extra}px">${this.text("room.empty")}</div>`
                 }
-            </div>
-            <div class="legend part">
-                ${entry("good", this.text("room.leak_below", { value: this.number(leak, 0) }))}
-                ${entry("high", `${this.number(leak, 0)}–${this.number(most, 0)}`)}
-                ${entry("bad", this.text("room.leak_over", { value: this.number(most, 0) }))}
             </div>
         `;
     }
@@ -815,6 +827,11 @@ export class ResmedMyairSleepCard extends LitElement {
         }
     }
 
+    /** What a metric's scale is in, where its name alone doesn't say it. */
+    private unit(metric: Metric): string | undefined {
+        return metric === "usage" ? "h" : metric === "leak" ? "L/min" : undefined;
+    }
+
     /** About five dates under the bars, by the bars' index. */
     private dateLabels(dates: string[]): Map<number, string> {
         const step = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(this.width / 70))));
@@ -843,6 +860,14 @@ export class ResmedMyairSleepCard extends LitElement {
         const width = Math.floor(inner.clientWidth - px(style.paddingLeft) - px(style.paddingRight));
         if (width !== this.width) {
             this.width = width;
+            return;
+        }
+        this.markScrollers(inner);
+        const headroom = this.fitLegend(inner, drawnScale(card));
+        const paired = this.figuresFit(inner, drawnScale(card));
+        if (headroom !== this.headroom || paired !== this.paired) {
+            this.headroom = headroom;
+            this.paired = paired;
             return;
         }
         const chart = this.chartHeight();
@@ -875,6 +900,45 @@ export class ResmedMyairSleepCard extends LitElement {
         const filled = filledHeight(own, this.config, limit);
         this.filled = filled;
         this.grow(chart, chart === undefined ? 0 : spareRoom(filled, own));
+    }
+
+    /** Marks the part that scrolls, judged at its whole width, or one could keep scrolling only because it already did. */
+    private markScrollers(inner: HTMLElement): void {
+        inner.querySelectorAll<HTMLElement>(".scroller").forEach((part) => {
+            const scrolled = part.scrollTop;
+            part.classList.remove("scrolls");
+            // A pixel of rounding is not scrolling.
+            part.classList.toggle("scrolls", part.scrollHeight - part.clientHeight > 1);
+            if (part.scrollTop !== scrolled) {
+                part.scrollTop = scrolled;
+            }
+        });
+    }
+
+    /** Makes the scatter's legend as wide as its widest line, which a wrapped one isn't by itself, and returns the room it takes. */
+    private fitLegend(inner: HTMLElement, scale: number): number {
+        const legend = inner.querySelector<HTMLElement>(".legend.inside");
+        if (!legend) {
+            return 0;
+        }
+        legend.style.width = "";
+        const entries = [...legend.children].map((entry) => entry.getBoundingClientRect());
+        const width = Math.max(...entries.map((entry) => entry.right)) - Math.min(...entries.map((entry) => entry.left));
+        legend.style.width = `${Math.ceil(width / scale + 2 * LEGEND_PADDING)}px`;
+        return legend.offsetHeight + 2 * NUMBER_GAP;
+    }
+
+    /** Whether last night's figures fit side by side on one line each, whichever way they are drawn now. */
+    private figuresFit(inner: HTMLElement, scale: number): boolean {
+        const widths = [...inner.querySelectorAll<HTMLElement>(".figure")].map((figure) => {
+            const label = figure.querySelector<HTMLElement>(".label")!;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            // Unrounded, as a pixel's difference between the two layouts would have each choose the other.
+            const own = (figure.getBoundingClientRect().width - label.getBoundingClientRect().width) / scale;
+            return own + (label.scrollWidth > label.clientWidth ? label.scrollWidth : range.getBoundingClientRect().width / scale);
+        });
+        return widths.length > 0 && 2 * Math.round(Math.max(...widths)) + FIGURE_GAP <= this.width - SCROLLBAR_PX;
     }
 
     /**
@@ -1078,6 +1142,10 @@ export class ResmedMyairSleepCard extends LitElement {
                     --sleep-score: var(--sleep-score-color, var(--primary-color, #03a9f4));
                     --sleep-temperature: var(--sleep-temperature-color, #9c6ade);
                     --sleep-humidity: var(--sleep-humidity-color, var(--info-color, #039be5));
+                    --plot-ground: color-mix(in srgb, var(--secondary-text-color) 6%, transparent);
+                    --plot-border: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    --plot-grid: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    --plot-radius: 7px;
                 }
                 ha-card {
                     height: 100%;
@@ -1108,6 +1176,12 @@ export class ResmedMyairSleepCard extends LitElement {
                     flex: 1 1 0;
                     min-height: 0;
                     overflow-y: auto;
+                    scrollbar-width: thin;
+                }
+                /* Room between the content and the scrollbar, only where there is one, which markScrollers marks. */
+                ha-card.held .scroller.scrolls:not(.scroll-hidden) {
+                    padding-inline-end: 8px;
+                    scrollbar-gutter: stable;
                 }
                 ha-card.held.spread .scroller {
                     flex: none;
@@ -1152,9 +1226,10 @@ export class ResmedMyairSleepCard extends LitElement {
                 .chip {
                     font: inherit;
                     font-size: 12px;
+                    line-height: 18px;
                     border: 1px solid var(--divider-color);
                     background: none;
-                    color: var(--secondary-text-color);
+                    color: var(--primary-text-color);
                     border-radius: 999px;
                     padding: 3px 10px;
                     cursor: pointer;
@@ -1162,6 +1237,53 @@ export class ResmedMyairSleepCard extends LitElement {
                 .chip.on {
                     border-color: var(--primary-color);
                     color: var(--primary-color);
+                    background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+                }
+                .chip:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+                @media (hover: hover) {
+                    .chip:not(.on):hover {
+                        border-color: var(--secondary-text-color);
+                    }
+                    .legend button:hover {
+                        color: var(--primary-text-color);
+                    }
+                }
+                .plot {
+                    position: relative;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    border: 1px solid var(--plot-border);
+                    border-radius: var(--plot-radius);
+                    background: var(--plot-ground);
+                }
+                .plot .dots {
+                    position: absolute;
+                    inset: 0;
+                }
+                /* Each number is under its line, over the bars. */
+                .number {
+                    position: absolute;
+                    left: 3px;
+                    padding: 0 4px;
+                    border-radius: 3px;
+                    font-size: 10.5px;
+                    line-height: 15px;
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                    pointer-events: none;
+                    color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 70%, transparent);
+                }
+                .number.right {
+                    left: auto;
+                    right: 3px;
+                }
+                .number.goal-label {
+                    color: var(--sleep-high);
+                    font-weight: 500;
                 }
                 svg {
                     display: block;
@@ -1173,22 +1295,15 @@ export class ResmedMyairSleepCard extends LitElement {
                     fill: var(--secondary-text-color);
                 }
                 svg .grid {
-                    stroke: var(--divider-color);
+                    stroke: var(--plot-grid);
                 }
-                svg .dashed {
-                    stroke-dasharray: 3 3;
+                svg .night {
+                    fill: var(--plot-ground);
+                    stroke: var(--plot-border);
                 }
                 svg .goal {
                     stroke: var(--sleep-high);
                     stroke-width: 1.2;
-                }
-                svg .goal-label {
-                    fill: var(--sleep-high);
-                    font-weight: 500;
-                    paint-order: stroke;
-                    stroke: var(--ha-card-background, var(--card-background-color));
-                    stroke-width: 3px;
-                    stroke-linejoin: round;
                 }
                 svg .hit {
                     fill: transparent;
@@ -1261,14 +1376,11 @@ export class ResmedMyairSleepCard extends LitElement {
                 }
                 .figures {
                     display: grid;
-                    grid-template-columns: 1fr 1fr;
+                    grid-template-columns: minmax(0, 1fr);
                     column-gap: 18px;
                 }
-                /* One column on a card narrower than 380 px. */
-                @container (max-width: 346px) {
-                    .figures {
-                        grid-template-columns: 1fr;
-                    }
+                .figures.paired {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
                 .figure {
                     display: flex;
@@ -1284,6 +1396,10 @@ export class ResmedMyairSleepCard extends LitElement {
                 }
                 .figure .label {
                     flex: 1 1 auto;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
                 .figure .value {
                     font-weight: 600;
@@ -1304,20 +1420,29 @@ export class ResmedMyairSleepCard extends LitElement {
                 .months {
                     display: grid;
                     grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-                    gap: 14px;
+                    gap: 8px;
                 }
                 .month {
-                    max-width: 210px;
+                    padding: 6px;
+                    border-radius: var(--plot-radius);
+                    background: var(--plot-ground);
                 }
                 .month-name {
                     font-size: 12px;
                     color: var(--secondary-text-color);
                     margin-bottom: 6px;
+                    text-align: center;
                 }
-                .grid {
+                .month .grid {
                     display: grid;
-                    grid-template-columns: repeat(7, 1fr);
-                    gap: 3px;
+                    grid-template-columns: repeat(7, minmax(0, 1fr));
+                    gap: 2px;
+                }
+                .weekdays {
+                    margin-bottom: 3px;
+                    border-radius: 4px;
+                    line-height: 16px;
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                 }
                 .weekday {
                     font-size: 10px;
@@ -1331,7 +1456,7 @@ export class ResmedMyairSleepCard extends LitElement {
                     display: flex;
                     align-items: flex-end;
                     justify-content: flex-end;
-                    padding: 2px 3px;
+                    padding: 2px;
                     box-sizing: border-box;
                     background: color-mix(in srgb, var(--divider-color) 60%, transparent);
                     color: var(--primary-text-color);
@@ -1357,6 +1482,19 @@ export class ResmedMyairSleepCard extends LitElement {
                     gap: 4px 12px;
                     font-size: 11px;
                     color: var(--secondary-text-color);
+                }
+                /* Over the chart, whose dots stay under it. */
+                .legend.inside {
+                    position: absolute;
+                    top: 3px;
+                    right: 3px;
+                    max-width: calc(100% - 6px);
+                    box-sizing: border-box;
+                    gap: 0 10px;
+                    padding: 0 6px;
+                    border-radius: 3px;
+                    line-height: 18px;
+                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 80%, transparent);
                 }
                 .legend button {
                     all: unset;
@@ -1409,7 +1547,9 @@ export class ResmedMyairSleepCard extends LitElement {
                 }
                 .track {
                     height: 14px;
-                    background: var(--divider-color);
+                    background: var(--plot-ground);
+                    /* The border, as a shadow so the fill covers it. */
+                    box-shadow: inset 0 0 0 1px var(--plot-border);
                     border-radius: 5px;
                     overflow: hidden;
                 }

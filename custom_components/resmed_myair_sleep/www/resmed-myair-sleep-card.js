@@ -1,4 +1,4 @@
-/*! resmed-myair-sleep-card 1.0.1 | MIT License */
+/*! resmed-myair-sleep-card 1.0.2 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -597,9 +597,23 @@ function r5(r6) {
 }
 
 // src/charts.ts
-var LEFT = 30;
-var BOTTOM = 18;
-var TOP = 6;
+var AXIS = 18;
+var BORDER = 2;
+var NUMBER_HEIGHT = 15;
+var NUMBER_GAP = 3;
+var LABEL_HALF = 18;
+var NUMBERS = 34;
+var EDGE = 10;
+function axisLabel(x2, width, y3, label) {
+  const anchor = x2 < LABEL_HALF ? "start" : x2 > width - LABEL_HALF ? "end" : "middle";
+  return w`<text class="axis" x=${anchor === "start" ? 0 : anchor === "end" ? width : x2} y=${y3} text-anchor=${anchor}>${label}</text>`;
+}
+var numberAt = (y3, label) => b2`<span class="number" style="top: ${y3 + NUMBER_GAP}px">${label}</span>`;
+function goalLabel(y3, label, widest) {
+  const over = y3 - NUMBER_HEIGHT - NUMBER_GAP;
+  const top = over < NUMBER_GAP ? y3 + NUMBER_GAP : over;
+  return b2`<span class="number goal-label" style="top: ${top}px; left: max(60px, calc(${widest}ch + 18px))">${label}</span>`;
+}
 function roundTop(value) {
   const step2 = value / 4;
   const power = 10 ** Math.floor(Math.log10(step2 || 1));
@@ -607,34 +621,37 @@ function roundTop(value) {
   return nice * power * 4;
 }
 function barChart(bars, options) {
-  const { width, height, goal, dates, line, hovered } = options;
-  const right = line ? 30 : 4;
-  const bottom = dates ? BOTTOM : 2;
+  const { goal, dates, line, hovered } = options;
+  const width = options.width - BORDER;
+  const plot = options.height - BORDER - (dates ? AXIS : 0);
   const values = bars.flatMap((bar) => bar.value === void 0 ? [] : [bar.value]);
   const top = roundTop(Math.max(1, ...values, goal ? goal.value * 1.25 : 0));
-  const plot = height - TOP - bottom;
-  const y3 = (value) => TOP + (1 - value / top) * plot;
-  const slot = (width - LEFT - right) / Math.max(1, bars.length);
+  const y3 = (value) => (1 - value / top) * plot;
+  const slot = width / Math.max(1, bars.length);
   const barWidth = Math.max(1, slot * 0.7);
-  return w`<svg width=${width} height=${height} role="img">
-        ${[0, top / 2, top].map(
-    (tick) => w`<line class="grid ${tick ? "dashed" : ""}" x1=${LEFT} x2=${width - right} y1=${y3(tick)} y2=${y3(tick)}></line>
-                <text class="axis" x=${LEFT - 5} y=${y3(tick) + 3} text-anchor="end">${options.number(tick)}</text>`
+  const scale = line && lineScale(line);
+  const topLabel = [options.number(top), options.unit].filter(Boolean).join(" ");
+  return b2`<div class="plot" style="height: ${plot + BORDER}px">
+            <svg width=${width} height=${plot} role="img">
+                <line class="grid" x1="0" x2=${width} y1=${y3(top / 2)} y2=${y3(top / 2)}></line>
+                ${hovered === void 0 || hovered >= bars.length ? A : w`<rect class="hover" x=${hovered * slot} y="0" width=${slot} height=${plot}></rect>`}
+                ${bars.map(
+    (bar, index) => bar.value === void 0 ? A : w`<rect x=${index * slot + (slot - barWidth) / 2} y=${Math.min(plot - 1, y3(bar.value))} width=${barWidth}
+                              height=${Math.max(1, plot - y3(bar.value))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
+                              fill-opacity=${line ? 0.5 : 1}></rect>`
   )}
-        ${hovered === void 0 || hovered >= bars.length ? A : w`<rect class="hover" x=${LEFT + hovered * slot} y=${TOP} width=${slot} height=${plot}></rect>`}
-        ${bars.map(
-    (bar, index) => bar.value === void 0 ? A : w`<rect x=${LEFT + index * slot + (slot - barWidth) / 2} y=${y3(bar.value)} width=${barWidth}
-                      height=${Math.max(1, TOP + plot - y3(bar.value))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
-                      fill-opacity=${line ? 0.5 : 1}></rect>`
-  )}
-        ${goal ? w`<line class="goal" x1=${LEFT} x2=${width - right} y1=${y3(goal.value)} y2=${y3(goal.value)}></line>
-                <text class="goal-label" x=${LEFT + 4} y=${y3(goal.value) - 4}>${goal.label}</text>` : A}
-        ${line ? lineOver(line, { width, right, plot, slot }) : A}
-        ${dates ? [...dates].map(
-    ([index, label]) => w`<text class="axis" x=${LEFT + index * slot + slot / 2} y=${height - 4} text-anchor="middle">${label}</text>`
-  ) : A}
-        ${bars.map((_2, index) => w`<rect class="hit" data-index=${index} x=${LEFT + index * slot} y=${TOP} width=${slot} height=${plot}></rect>`)}
-    </svg>`;
+                ${goal ? w`<line class="goal" x1="0" x2=${width} y1=${y3(goal.value)} y2=${y3(goal.value)}></line>` : A}
+                ${line && scale ? lineOver(line, scale, plot, slot) : A}
+                ${bars.map((_2, index) => w`<rect class="hit" data-index=${index} x=${index * slot} y="0" width=${slot} height=${plot}></rect>`)}
+            </svg>
+            ${numberAt(0, topLabel)} ${numberAt(y3(top / 2), options.number(top / 2))}
+            ${goal ? goalLabel(y3(goal.value), goal.label, topLabel.length) : A}
+            ${line && scale ? b2`<span class="number right" style="top: ${NUMBER_GAP}px">${line.label(scale.high)}</span
+                          ><span class="number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>` : A}
+        </div>
+        ${dates ? b2`<svg width=${options.width} height=${AXIS}>
+                      ${[...dates].map(([index, label]) => axisLabel(index * slot + slot / 2 + 1, options.width, AXIS - 4, label))}
+                  </svg>` : A}`;
 }
 function tooltipPosition(column, card, chartTop, scale) {
   const middle = (column.left + column.width / 2 - card.left) / scale;
@@ -643,15 +660,13 @@ function tooltipPosition(column, card, chartTop, scale) {
   const gap = column.width / scale;
   return { x: flip ? width - middle + gap : middle + gap, top: (chartTop - card.top) / scale, flip };
 }
-function lineOver(line, frame) {
+function lineScale(line) {
   const present = line.values.flatMap((value) => value === void 0 ? [] : [value]);
-  if (!present.length) {
-    return A;
-  }
-  const low = Math.floor(Math.min(...present)) - 1;
-  const high = Math.ceil(Math.max(...present)) + 1;
-  const y3 = (value) => TOP + (1 - (value - low) / (high - low)) * frame.plot;
-  const x2 = (index) => LEFT + index * frame.slot + frame.slot / 2;
+  return present.length ? { low: Math.floor(Math.min(...present)) - 1, high: Math.ceil(Math.max(...present)) + 1 } : void 0;
+}
+function lineOver(line, { low, high }, plot, slot) {
+  const y3 = (value) => (1 - (value - low) / (high - low)) * plot;
+  const x2 = (index) => index * slot + slot / 2;
   let path = "";
   let drawing = false;
   line.values.forEach((value, index) => {
@@ -666,60 +681,61 @@ function lineOver(line, frame) {
         <path d=${path} fill="none" stroke=${line.color} stroke-width="2.5" stroke-linejoin="round"></path>
         ${line.values.map(
     (value, index) => value === void 0 ? A : w`<circle class="dot" cx=${x2(index)} cy=${y3(value)} r="2.6" fill=${line.color}></circle>`
-  )}
-        ${[low, high].map(
-    (value) => w`<text class="axis" x=${frame.width - frame.right + 4} y=${y3(value) + 3} fill=${line.color}>${line.label(value)}</text>`
   )}`;
 }
 function scatter(points, options) {
-  const { width, height, step: step2 } = options;
-  const bottom = BOTTOM + 14;
-  const left = LEFT + 12;
-  const middle = TOP + (height - TOP - bottom) / 2;
+  const { step: step2, headroom } = options;
+  const width = options.width - BORDER;
+  const plot = options.height - BORDER - AXIS;
   const xs = points.map((point) => point.x);
   const low = Math.floor(Math.min(...xs) - step2 / 2);
   const high = Math.ceil(Math.max(...xs) + step2 / 2);
   const top = roundTop(Math.max(options.goal ? options.goal * 1.6 : 0, ...points.map((point) => point.y)));
-  const x2 = (value) => left + (value - low) / (high - low) * (width - left - 8);
-  const y3 = (value) => TOP + (1 - value / top) * (height - TOP - bottom);
+  const x2 = (value) => NUMBERS + (value - low) / (high - low) * (width - NUMBERS - EDGE);
+  const y3 = (value) => headroom + (1 - value / top) * (plot - headroom);
   const ticks = [];
   for (let tick = Math.ceil(low / step2) * step2; tick <= high; tick += step2) {
     ticks.push(tick);
   }
-  return w`<svg width=${width} height=${height} role="img">
-        ${[0, top / 4, top / 2, top * 3 / 4, top].map(
-    (tick) => w`<line class="grid dashed" x1=${left} x2=${width - 8} y1=${y3(tick)} y2=${y3(tick)}></line>
-                <text class="axis" x=${left - 5} y=${y3(tick) + 3} text-anchor="end">${options.number(tick)}</text>`
-  )}
-        ${ticks.map((tick) => w`<text class="axis" x=${x2(tick)} y=${height - bottom + 14} text-anchor="middle">${options.number(tick)}</text>`)}
-        <text class="axis" transform="translate(9 ${middle}) rotate(-90)" text-anchor="middle">${options.yTitle}</text>
-        <text class="axis" x=${(width + left) / 2} y=${height - 3} text-anchor="middle">${options.xTitle}</text>
-        ${options.goal === void 0 ? A : w`<line class="goal" x1=${left} x2=${width - 8} y1=${y3(options.goal)} y2=${y3(options.goal)}></line>`}
-        ${points.filter((point) => !point.hidden).map(
+  const quarters = y3(0) - y3(top / 4) < NUMBER_HEIGHT + NUMBER_GAP ? [1, 2] : [1, 2, 3, 4];
+  const lines = quarters.map((quarter) => top / quarters.length * quarter);
+  return b2`<div class="plot" style="height: ${plot + BORDER}px">
+            <svg width=${width} height=${plot} role="img">
+                ${lines.filter((tick) => y3(tick) > 0).map((tick) => w`<line class="grid" x1="0" x2=${width} y1=${y3(tick)} y2=${y3(tick)}></line>`)}
+                ${ticks.map((tick) => w`<line class="grid" x1=${x2(tick)} x2=${x2(tick)} y1="0" y2=${plot}></line>`)}
+                ${options.goal === void 0 ? A : w`<line class="goal" x1="0" x2=${width} y1=${y3(options.goal)} y2=${y3(options.goal)}></line>`}
+            </svg>
+            ${lines.map((tick) => numberAt(y3(tick), tick === top ? `${options.number(tick)} ${options.unit}` : options.number(tick)))}
+            <svg class="dots" width=${width} height=${plot}>
+                ${points.filter((point) => !point.hidden).map(
     (point) => w`<circle cx=${x2(point.x)} cy=${y3(point.y)} r="4.5" fill=${point.color} fill-opacity="0.85"><title>${point.tooltip}</title></circle>`
   )}
-    </svg>`;
+            </svg>
+            ${options.legend}
+        </div>
+        <svg width=${options.width} height=${AXIS}>
+            ${ticks.map((tick) => axisLabel(x2(tick) + 1, options.width, AXIS - 4, options.xLabel(tick)))}
+        </svg>`;
 }
 function timeline(options) {
   const { width } = options;
   const from = 20;
   const to = 36;
-  const x2 = (hour) => 8 + (Math.min(to, Math.max(from, hour)) - from) / (to - from) * (width - 16);
+  const x2 = (hour) => (Math.min(to, Math.max(from, hour)) - from) / (to - from) * width;
   const hours = [20, 24, 28, 32, 36];
-  const bar = options.start === void 0 || options.end === void 0 ? A : w`<rect class="session" x=${x2(options.start)} y="10" width=${Math.max(2, x2(options.end) - x2(options.start))} height="18" rx="6"></rect>
-                <text class="session-label" x=${x2(options.start) + 6} y="23">${options.startLabel}</text>
-                <text class="session-label" x=${x2(options.end) - 6} y="23" text-anchor="end">${options.endLabel}</text>`;
+  const bar = options.start === void 0 || options.end === void 0 ? A : w`<rect class="session" x=${x2(options.start)} y="4.5" width=${Math.max(2, x2(options.end) - x2(options.start))} height="19" rx="3"></rect>
+                <text class="session-label" x=${x2(options.start) + 6} y="18">${options.startLabel}</text>
+                <text class="session-label" x=${x2(options.end) - 6} y="18" text-anchor="end">${options.endLabel}</text>`;
   return w`<svg width=${width} height="46" role="img">
-        ${hours.map(
-    (hour) => w`<line class="grid" x1=${x2(hour)} x2=${x2(hour)} y1="8" y2="30"></line>
-                <text class="axis" x=${x2(hour)} y="44" text-anchor="middle">${options.hourLabel(hour % 24)}</text>`
-  )}
+        <rect class="night" x="0.5" y="0.5" width=${width - 1} height="27" rx="4.5"></rect>
+        ${hours.slice(1, -1).map((hour) => w`<line class="grid" x1=${x2(hour)} x2=${x2(hour)} y1="1" y2="27"></line>`)}
+        ${hours.map((hour) => axisLabel(x2(hour), width, 42, options.hourLabel(hour % 24)))}
         ${bar}
     </svg>`;
 }
 
 // src/const.ts
-var CARD_VERSION = "1.0.1";
+var CARD_VERSION = "1.0.2";
 var DEFAULT_SCROLL_INDICATOR = "both";
 
 // src/data.ts
@@ -1404,6 +1420,10 @@ var SCATTER_CHART = 220;
 var MIN_CHART = 90;
 var MIN_SMALL_CHART = 40;
 var CHART_GAP_PX = 20;
+var LEGEND_SHARE = 0.3;
+var LEGEND_PADDING = 6;
+var FIGURE_GAP = 18;
+var SCROLLBAR_PX = 24;
 var MIN_HEIGHTS = {
   last_night: 184,
   bars: 224,
@@ -1445,6 +1465,8 @@ var ResmedMyairSleepCard = class extends i4 {
     this.filled = 0;
     this.held = 0;
     this.heldSpread = false;
+    this.headroom = 0;
+    this.paired = false;
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
     /** A bar chart's night under the pointer. A touch keeps its tooltip until the next touch elsewhere. */
     this.hover = (event) => {
@@ -1570,7 +1592,7 @@ var ResmedMyairSleepCard = class extends i4 {
       this.resizes?.observe(card);
       this.observed = card;
     }
-    if (![...changed.keys()].every((key) => ["extra", "gap", "filled", "held", "heldSpread", "hovered"].includes(String(key)))) {
+    if (![...changed.keys()].every((key) => ["extra", "gap", "filled", "hovered"].includes(String(key)))) {
       this.measureSoon();
     }
   }
@@ -1733,7 +1755,7 @@ var ResmedMyairSleepCard = class extends i4 {
     )}
                       </div>` : A}
             <div class="scroller part">
-                <div class="figures">
+                <div class="figures ${this.paired ? "paired" : ""}">
                     ${row("mdi:lungs", "AHI", this.number(night.ahi, 1), "ahi", night.ahi)}
                     ${row("mdi:timer-outline", this.text("metric.usage"), usage === void 0 ? "\u2013" : this.duration(usage), "usage", metricValue(night, "usage"))}
                     ${row("mdi:face-mask", this.text("metric.leak"), `${this.number(night.leak, 1)} L/min`, "leak", night.leak)}
@@ -1786,7 +1808,8 @@ var ResmedMyairSleepCard = class extends i4 {
         color: line === "temperature" ? "var(--sleep-temperature)" : "var(--sleep-humidity)",
         label: (value) => `${this.number(value, 0)}${line === "temperature" ? "\xB0" : "%"}`
       },
-      number: (value) => this.number(value, value % 1 ? 1 : 0)
+      number: (value) => this.number(value, value % 1 ? 1 : 0),
+      unit: this.unit(metric)
     })}
             </div>
             ${this.chips(
@@ -1804,16 +1827,15 @@ var ResmedMyairSleepCard = class extends i4 {
             ${this.head(this.text("view.nights"))}
             ${METRICS.map(
       (metric, index) => b2`<div class="small part">
-                        <div class="small-label">
-                            ${this.text(`metric.${metric}`)}${metric === "usage" ? ", h" : metric === "leak" ? ", L/min" : ""}
-                        </div>
+                        <div class="small-label">${this.text(`metric.${metric}`)}</div>
                         ${barChart(this.barsOf(days, metric), {
         width: this.width,
-        height: height + (index === METRICS.length - 1 ? 16 : 0),
+        height: height + (index === METRICS.length - 1 ? AXIS : 0),
         hovered: this.hovered?.index,
         goal: this.goal(metric),
         dates: index === METRICS.length - 1 ? this.dateLabels(days.map(({ date }) => date)) : void 0,
-        number: (value) => this.number(value, value % 1 ? 1 : 0)
+        number: (value) => this.number(value, value % 1 ? 1 : 0),
+        unit: this.unit(metric)
       })}
                     </div>`
     )}
@@ -1860,8 +1882,8 @@ var ResmedMyairSleepCard = class extends i4 {
       const skipped = Number(from.slice(8)) - 1;
       return b2`<div class="month">
                             <div class="month-name">${this.monthLabel(first)}</div>
+                            <div class="grid weekdays">${weekdays.map((day) => b2`<div class="weekday">${day}</div>`)}</div>
                             <div class="grid">
-                                ${weekdays.map((day) => b2`<div class="weekday">${day}</div>`)}
                                 ${Array.from({ length: weekday(from) }, () => b2`<div></div>`)}
                                 ${Array.from({ length: length - skipped }, (_2, index) => cell(addDays(from, index)))}
                             </div>
@@ -1897,6 +1919,11 @@ var ResmedMyairSleepCard = class extends i4 {
             >
                 ${label}
             </button>`;
+    const legend = b2`<div class="legend inside">
+            ${entry("good", this.text("room.leak_below", { value: this.number(leak, 0) }))}
+            ${entry("high", `${this.number(leak, 0)}\u2013${this.number(most, 0)}`)}
+            ${entry("bad", this.text("room.leak_over", { value: this.number(most, 0) }))}
+        </div>`;
     return b2`
             ${this.head(this.text("view.room"), this.text("room.nights", { count: String(points.length) }))}
             ${this.chips(
@@ -1919,16 +1946,13 @@ var ResmedMyairSleepCard = class extends i4 {
         height: SCATTER_CHART + this.extra,
         step: roomStep(room),
         goal: limits.ahi_limit,
-        xTitle: `${this.text(`room.${room}`)}, ${room === "temperature" ? this.temperatureUnit() : "%"}`,
-        yTitle: this.text("metric.ahi"),
-        number: (value) => this.number(value, value % 1 ? 1 : 0)
+        unit: this.text("metric.ahi"),
+        headroom: Math.min(this.headroom, LEGEND_SHARE * (SCATTER_CHART + this.extra - AXIS)),
+        legend,
+        number: (value) => this.number(value, value % 1 ? 1 : 0),
+        xLabel: (value) => `${this.number(value, 0)}${room === "temperature" ? "\xB0" : " %"}`
       }
     ) : b2`<div class="muted empty" style="height: ${SCATTER_CHART + this.extra}px">${this.text("room.empty")}</div>`}
-            </div>
-            <div class="legend part">
-                ${entry("good", this.text("room.leak_below", { value: this.number(leak, 0) }))}
-                ${entry("high", `${this.number(leak, 0)}\u2013${this.number(most, 0)}`)}
-                ${entry("bad", this.text("room.leak_over", { value: this.number(most, 0) }))}
             </div>
         `;
   }
@@ -2040,6 +2064,10 @@ var ResmedMyairSleepCard = class extends i4 {
         return void 0;
     }
   }
+  /** What a metric's scale is in, where its name alone doesn't say it. */
+  unit(metric) {
+    return metric === "usage" ? "h" : metric === "leak" ? "L/min" : void 0;
+  }
   /** About five dates under the bars, by the bars' index. */
   dateLabels(dates) {
     const step2 = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(this.width / 70))));
@@ -2065,6 +2093,14 @@ var ResmedMyairSleepCard = class extends i4 {
     const width = Math.floor(inner.clientWidth - px(style.paddingLeft) - px(style.paddingRight));
     if (width !== this.width) {
       this.width = width;
+      return;
+    }
+    this.markScrollers(inner);
+    const headroom = this.fitLegend(inner, drawnScale(card));
+    const paired = this.figuresFit(inner, drawnScale(card));
+    if (headroom !== this.headroom || paired !== this.paired) {
+      this.headroom = headroom;
+      this.paired = paired;
       return;
     }
     const chart = this.chartHeight();
@@ -2094,6 +2130,40 @@ var ResmedMyairSleepCard = class extends i4 {
     const filled = filledHeight(own, this.config, limit);
     this.filled = filled;
     this.grow(chart, chart === void 0 ? 0 : spareRoom(filled, own));
+  }
+  /** Marks the part that scrolls, judged at its whole width, or one could keep scrolling only because it already did. */
+  markScrollers(inner) {
+    inner.querySelectorAll(".scroller").forEach((part) => {
+      const scrolled = part.scrollTop;
+      part.classList.remove("scrolls");
+      part.classList.toggle("scrolls", part.scrollHeight - part.clientHeight > 1);
+      if (part.scrollTop !== scrolled) {
+        part.scrollTop = scrolled;
+      }
+    });
+  }
+  /** Makes the scatter's legend as wide as its widest line, which a wrapped one isn't by itself, and returns the room it takes. */
+  fitLegend(inner, scale) {
+    const legend = inner.querySelector(".legend.inside");
+    if (!legend) {
+      return 0;
+    }
+    legend.style.width = "";
+    const entries = [...legend.children].map((entry) => entry.getBoundingClientRect());
+    const width = Math.max(...entries.map((entry) => entry.right)) - Math.min(...entries.map((entry) => entry.left));
+    legend.style.width = `${Math.ceil(width / scale + 2 * LEGEND_PADDING)}px`;
+    return legend.offsetHeight + 2 * NUMBER_GAP;
+  }
+  /** Whether last night's figures fit side by side on one line each, whichever way they are drawn now. */
+  figuresFit(inner, scale) {
+    const widths = [...inner.querySelectorAll(".figure")].map((figure) => {
+      const label = figure.querySelector(".label");
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const own = (figure.getBoundingClientRect().width - label.getBoundingClientRect().width) / scale;
+      return own + (label.scrollWidth > label.clientWidth ? label.scrollWidth : range.getBoundingClientRect().width / scale);
+    });
+    return widths.length > 0 && 2 * Math.round(Math.max(...widths)) + FIGURE_GAP <= this.width - SCROLLBAR_PX;
   }
   /**
    * Gives a chart `extra` pixels over its own height, of which the first widen its gaps above and below, up to 20 px
@@ -2265,6 +2335,10 @@ var ResmedMyairSleepCard = class extends i4 {
                     --sleep-score: var(--sleep-score-color, var(--primary-color, #03a9f4));
                     --sleep-temperature: var(--sleep-temperature-color, #9c6ade);
                     --sleep-humidity: var(--sleep-humidity-color, var(--info-color, #039be5));
+                    --plot-ground: color-mix(in srgb, var(--secondary-text-color) 6%, transparent);
+                    --plot-border: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+                    --plot-grid: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+                    --plot-radius: 7px;
                 }
                 ha-card {
                     height: 100%;
@@ -2295,6 +2369,12 @@ var ResmedMyairSleepCard = class extends i4 {
                     flex: 1 1 0;
                     min-height: 0;
                     overflow-y: auto;
+                    scrollbar-width: thin;
+                }
+                /* Room between the content and the scrollbar, only where there is one, which markScrollers marks. */
+                ha-card.held .scroller.scrolls:not(.scroll-hidden) {
+                    padding-inline-end: 8px;
+                    scrollbar-gutter: stable;
                 }
                 ha-card.held.spread .scroller {
                     flex: none;
@@ -2339,9 +2419,10 @@ var ResmedMyairSleepCard = class extends i4 {
                 .chip {
                     font: inherit;
                     font-size: 12px;
+                    line-height: 18px;
                     border: 1px solid var(--divider-color);
                     background: none;
-                    color: var(--secondary-text-color);
+                    color: var(--primary-text-color);
                     border-radius: 999px;
                     padding: 3px 10px;
                     cursor: pointer;
@@ -2349,6 +2430,53 @@ var ResmedMyairSleepCard = class extends i4 {
                 .chip.on {
                     border-color: var(--primary-color);
                     color: var(--primary-color);
+                    background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+                }
+                .chip:focus-visible {
+                    outline: 2px solid var(--primary-color);
+                    outline-offset: 1px;
+                }
+                @media (hover: hover) {
+                    .chip:not(.on):hover {
+                        border-color: var(--secondary-text-color);
+                    }
+                    .legend button:hover {
+                        color: var(--primary-text-color);
+                    }
+                }
+                .plot {
+                    position: relative;
+                    box-sizing: border-box;
+                    overflow: hidden;
+                    border: 1px solid var(--plot-border);
+                    border-radius: var(--plot-radius);
+                    background: var(--plot-ground);
+                }
+                .plot .dots {
+                    position: absolute;
+                    inset: 0;
+                }
+                /* Each number is under its line, over the bars. */
+                .number {
+                    position: absolute;
+                    left: 3px;
+                    padding: 0 4px;
+                    border-radius: 3px;
+                    font-size: 10.5px;
+                    line-height: 15px;
+                    font-variant-numeric: tabular-nums;
+                    white-space: nowrap;
+                    pointer-events: none;
+                    color: var(--secondary-text-color);
+                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 70%, transparent);
+                }
+                .number.right {
+                    left: auto;
+                    right: 3px;
+                }
+                .number.goal-label {
+                    color: var(--sleep-high);
+                    font-weight: 500;
                 }
                 svg {
                     display: block;
@@ -2360,22 +2488,15 @@ var ResmedMyairSleepCard = class extends i4 {
                     fill: var(--secondary-text-color);
                 }
                 svg .grid {
-                    stroke: var(--divider-color);
+                    stroke: var(--plot-grid);
                 }
-                svg .dashed {
-                    stroke-dasharray: 3 3;
+                svg .night {
+                    fill: var(--plot-ground);
+                    stroke: var(--plot-border);
                 }
                 svg .goal {
                     stroke: var(--sleep-high);
                     stroke-width: 1.2;
-                }
-                svg .goal-label {
-                    fill: var(--sleep-high);
-                    font-weight: 500;
-                    paint-order: stroke;
-                    stroke: var(--ha-card-background, var(--card-background-color));
-                    stroke-width: 3px;
-                    stroke-linejoin: round;
                 }
                 svg .hit {
                     fill: transparent;
@@ -2448,14 +2569,11 @@ var ResmedMyairSleepCard = class extends i4 {
                 }
                 .figures {
                     display: grid;
-                    grid-template-columns: 1fr 1fr;
+                    grid-template-columns: minmax(0, 1fr);
                     column-gap: 18px;
                 }
-                /* One column on a card narrower than 380 px. */
-                @container (max-width: 346px) {
-                    .figures {
-                        grid-template-columns: 1fr;
-                    }
+                .figures.paired {
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
                 }
                 .figure {
                     display: flex;
@@ -2471,6 +2589,10 @@ var ResmedMyairSleepCard = class extends i4 {
                 }
                 .figure .label {
                     flex: 1 1 auto;
+                    min-width: 0;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                    white-space: nowrap;
                 }
                 .figure .value {
                     font-weight: 600;
@@ -2491,20 +2613,29 @@ var ResmedMyairSleepCard = class extends i4 {
                 .months {
                     display: grid;
                     grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-                    gap: 14px;
+                    gap: 8px;
                 }
                 .month {
-                    max-width: 210px;
+                    padding: 6px;
+                    border-radius: var(--plot-radius);
+                    background: var(--plot-ground);
                 }
                 .month-name {
                     font-size: 12px;
                     color: var(--secondary-text-color);
                     margin-bottom: 6px;
+                    text-align: center;
                 }
-                .grid {
+                .month .grid {
                     display: grid;
-                    grid-template-columns: repeat(7, 1fr);
-                    gap: 3px;
+                    grid-template-columns: repeat(7, minmax(0, 1fr));
+                    gap: 2px;
+                }
+                .weekdays {
+                    margin-bottom: 3px;
+                    border-radius: 4px;
+                    line-height: 16px;
+                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
                 }
                 .weekday {
                     font-size: 10px;
@@ -2518,7 +2649,7 @@ var ResmedMyairSleepCard = class extends i4 {
                     display: flex;
                     align-items: flex-end;
                     justify-content: flex-end;
-                    padding: 2px 3px;
+                    padding: 2px;
                     box-sizing: border-box;
                     background: color-mix(in srgb, var(--divider-color) 60%, transparent);
                     color: var(--primary-text-color);
@@ -2544,6 +2675,19 @@ var ResmedMyairSleepCard = class extends i4 {
                     gap: 4px 12px;
                     font-size: 11px;
                     color: var(--secondary-text-color);
+                }
+                /* Over the chart, whose dots stay under it. */
+                .legend.inside {
+                    position: absolute;
+                    top: 3px;
+                    right: 3px;
+                    max-width: calc(100% - 6px);
+                    box-sizing: border-box;
+                    gap: 0 10px;
+                    padding: 0 6px;
+                    border-radius: 3px;
+                    line-height: 18px;
+                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 80%, transparent);
                 }
                 .legend button {
                     all: unset;
@@ -2596,7 +2740,9 @@ var ResmedMyairSleepCard = class extends i4 {
                 }
                 .track {
                     height: 14px;
-                    background: var(--divider-color);
+                    background: var(--plot-ground);
+                    /* The border, as a shadow so the fill covers it. */
+                    box-shadow: inset 0 0 0 1px var(--plot-border);
                     border-radius: 5px;
                     overflow: hidden;
                 }
@@ -2655,6 +2801,12 @@ __decorateClass([
 __decorateClass([
   r5()
 ], ResmedMyairSleepCard.prototype, "heldSpread", 2);
+__decorateClass([
+  r5()
+], ResmedMyairSleepCard.prototype, "headroom", 2);
+__decorateClass([
+  r5()
+], ResmedMyairSleepCard.prototype, "paired", 2);
 __decorateClass([
   r5()
 ], ResmedMyairSleepCard.prototype, "hovered", 2);
