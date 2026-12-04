@@ -53,7 +53,7 @@ const LEGEND_SHARE = 0.3;
 const LEGEND_PADDING = 6;
 /** Between last night's two columns of figures, and the room a scrollbar and its gap may take from them. */
 const FIGURE_GAP = 18;
-const SCROLLBAR_PX = 24;
+const SCROLLBAR_PX = 22;
 
 /**
  * The least a card is held to, measured: a view drawing a chart keeps its header, the chart at its least and its foot,
@@ -527,7 +527,7 @@ export class ResmedMyairSleepCard extends LitElement {
                 ["none", ...ROOMS] as (Room | "none")[],
                 line,
                 (value) => (this.picked = { ...this.picked, line: value }),
-                (value) => this.text(value === "none" ? "room.none" : `room.with_${value}`),
+                (value) => this.text(`room.${value}`),
             )}
         `;
     }
@@ -1180,7 +1180,7 @@ export class ResmedMyairSleepCard extends LitElement {
                 }
                 /* Room between the content and the scrollbar, only where there is one, which markScrollers marks. */
                 ha-card.held .scroller.scrolls:not(.scroll-hidden) {
-                    padding-inline-end: 8px;
+                    padding-inline-end: 6px;
                     scrollbar-gutter: stable;
                 }
                 ha-card.held.spread .scroller {
