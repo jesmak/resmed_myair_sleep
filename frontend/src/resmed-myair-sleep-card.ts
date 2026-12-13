@@ -481,13 +481,20 @@ export class ResmedMyairSleepCard extends LitElement {
         return this.config?.room_chart === "scatter" ? this.scatterView(nights) : this.binsView(nights);
     }
 
-    private head(own: string, aside: TemplateResult | string = ""): TemplateResult | typeof nothing {
+    /** The card's header. A `state` colour goes on the icon. */
+    private head(own: string, aside: TemplateResult | string = "", state?: string): TemplateResult | typeof nothing {
         const config = this.config as SleepCardConfig;
         if (!hasHeader(config)) {
             return nothing;
         }
         return html`<div class="look-header">
-            ${config.icon ? html`<div class="look-disc"><ha-icon icon=${config.icon}></ha-icon></div>` : nothing}
+            ${
+                config.icon
+                    ? html`<div class="look-disc" style=${state ? `--look-state: ${state}` : nothing}>
+                          <ha-icon icon=${config.icon}></ha-icon>
+                      </div>`
+                    : nothing
+            }
             <span class="look-title">${titleOf(config, own)}</span
             >${typeof aside === "string" ? (aside ? html`<span class="aside">${aside}</span>` : nothing) : aside}
         </div>`;
@@ -573,7 +580,7 @@ export class ResmedMyairSleepCard extends LitElement {
             : html`<span class="date">${date}</span>`;
         const large = this.height() >= rowsHeight(LAST_NIGHT.preferred);
         return html`
-            ${this.head(this.text(isNewest ? "view.last_night" : "view.night"), aside)}
+            ${this.head(this.text(isNewest ? "view.last_night" : "view.night"), aside, night.score ? this.color("score", night.score) : undefined)}
             <div class="night">${this.ring(night)} ${this.session(night)}</div>
             <div class="tiles ${large ? "large" : ""}">${this.tiles(night).map((tile) => this.tile(tile, large))}</div>
         `;

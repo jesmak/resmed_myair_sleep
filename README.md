@@ -187,7 +187,7 @@ The options can also be written by hand, and `rows` and `height` only by hand.
 | `entity`      | string | Any of the machine's sensors                                                                                  | required            |
 | `view`        | string | `last_night`, `nights` or `room`                                                                              | `last_night`        |
 | `title`       | string | The card's title. A space hides it                                                                            | the view's name     |
-| `icon`        | string | An icon before the title                                                                                      | none                |
+| `icon`        | string | An icon before the title. In the `last_night` view it has the score's colour                                  | none                |
 | `ahi_limit`   | number | The AHI below which a night is good                                                                           | `5`                 |
 | `leak_limit`  | number | The mask leak in L/min below which a night is good                                                            | `24`                |
 | `usage_hours` | number | The hours of use from which a night is good, and which the compliance counts                                  | `4`                 |

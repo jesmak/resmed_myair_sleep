@@ -71,6 +71,17 @@ describe("the card", () => {
         expect(texts(card, ".tile-value")).toEqual(["7.0", "6h 40min", "10.0L/min", "–", "19.4°C", "–"]);
     });
 
+    it("colours the last night's icon by the score of the night shown, and no other view's", async () => {
+        const style = async (config: Record<string, unknown>, score?: number) => {
+            const card = await draw({ icon: "mdi:sleep", ...config }, [night("2026-09-29", { score })]);
+            return card.shadowRoot!.querySelector(".look-disc")!.getAttribute("style");
+        };
+        const colours = [await style({}, 90), await style({}, 70), await style({}, 40)];
+        expect(new Set(colours).size).toBe(3);
+        expect(colours.every((colour) => colour?.startsWith("--look-state: "))).toBe(true);
+        expect([await style({}), await style({}, 0), await style({ view: "nights" }, 90)]).toEqual([null, null, null]);
+    });
+
     it("opens a tile's own sensor, and only where the machine has it", async () => {
         const card = await draw();
         const opened: string[] = [];
