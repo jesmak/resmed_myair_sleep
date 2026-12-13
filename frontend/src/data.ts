@@ -27,9 +27,16 @@ export function used(night: Night | undefined): boolean {
 }
 
 /**
- * How good a value is. AHI is high from its limit and bad from twice it. Leak is high from its limit and bad from 5/3 of
- * it, which makes the usual 24 L/min a limit of 40. Usage is good from its hours, short below them and bad at none. The
- * score has no setting: good from 80, high (fair) from 60.
+ * The value over which AHI or leak is bad: twice the AHI's limit, and 5/3 of the leak's, which makes the usual 24 L/min a
+ * limit of 40. Rounded to the decimal the legend shows, so the colours and the legend agree.
+ */
+export function badOver(metric: "ahi" | "leak", limits: Limits): number {
+    return metric === "ahi" ? 2 * limits.ahi_limit : Math.round((limits.leak_limit * 50) / 3) / 10;
+}
+
+/**
+ * How good a value is. AHI and leak are high from their limit and bad over `badOver`. Usage is good from its hours, short
+ * below them and bad at none. The score has no setting: good from 80, high (fair) from 60.
  */
 export function level(metric: Metric, value: number | undefined, limits: Limits): Level | undefined {
     if (value === undefined) {
@@ -37,9 +44,9 @@ export function level(metric: Metric, value: number | undefined, limits: Limits)
     }
     switch (metric) {
         case "ahi":
-            return value < limits.ahi_limit ? "good" : value < 2 * limits.ahi_limit ? "high" : "bad";
+            return value < limits.ahi_limit ? "good" : value <= badOver("ahi", limits) ? "high" : "bad";
         case "leak":
-            return value < limits.leak_limit ? "good" : value < (limits.leak_limit * 5) / 3 ? "high" : "bad";
+            return value < limits.leak_limit ? "good" : value <= badOver("leak", limits) ? "high" : "bad";
         case "usage":
             return value >= limits.usage_hours ? "good" : value > 0 ? "high" : "bad";
         case "score":
@@ -50,6 +57,23 @@ export function level(metric: Metric, value: number | undefined, limits: Limits)
 /** The newest night the machine was used on, or the newest night when none was. */
 export function latestNight(nights: Night[]): Night | undefined {
     return [...nights].reverse().find(used) ?? nights.at(-1);
+}
+
+/** The nights that can be stepped through, oldest first: those the machine was used on, or all of them when none was. */
+export function steppedNights(nights: Night[]): Night[] {
+    const stepped = nights.filter(used);
+    return stepped.length ? stepped : nights;
+}
+
+/** The share of a limit past which a night is left out of its chart's scale. */
+const CUT_TIMES = 10;
+
+/**
+ * The value past which a night no longer sets its chart's scale, as one far-off night would flatten every other. Usage and
+ * the score have a greatest value of their own.
+ */
+export function cutOver(metric: Metric, limits: Limits): number | undefined {
+    return metric === "ahi" ? CUT_TIMES * limits.ahi_limit : metric === "leak" ? CUT_TIMES * limits.leak_limit : undefined;
 }
 
 /**
@@ -120,4 +144,53 @@ export function bins(nights: Night[], room: Room): Bin[] {
 /** The nights used that have an AHI and the room's value, for the scatter. */
 export function roomNights(nights: Night[], room: Room): Night[] {
     return nights.filter((night) => used(night) && night.ahi !== undefined && night[room] !== undefined);
+}
+
+/** The night's timeline from the evening's 20 to noon, in hours from the evening's midnight. */
+export const NIGHT = { from: 20, to: 36, every: 4 };
+
+/** An hour's place on the timeline in percent, one outside it at its end. */
+export function placeOfHour(hour: number): number {
+    const { from, to } = NIGHT;
+    return ((Math.min(to, Math.max(from, hour)) - from) / (to - from)) * 100;
+}
+
+/** A time as hours from the midnight the night's date starts with, so the next morning's 07:15 is 31.25. */
+function hourOfNight(iso: string, date: string, timeZone: string | undefined): number {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone,
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+    }).formatToParts(new Date(iso));
+    const part = (type: string) => parts.find((entry) => entry.type === type)?.value ?? "0";
+    const day = `${part("year")}-${part("month")}-${part("day")}`;
+    const hour = Number(part("hour")) + Number(part("minute")) / 60;
+    return day > date ? hour + 24 : hour;
+}
+
+/** The session's bar on the timeline in percent, at least 1 % wide so a short one shows, and always inside it. */
+export function sessionBar(night: Night, timeZone: string | undefined): { left: number; width: number } | undefined {
+    if (!night.start || !night.end) {
+        return undefined;
+    }
+    const left = Math.min(99, placeOfHour(hourOfNight(night.start, night.date, timeZone)));
+    return { left, width: Math.max(1, placeOfHour(hourOfNight(night.end, night.date, timeZone)) - left) };
+}
+
+/**
+ * A month of the calendar: its days and the empty places before them, the week starting on Monday. The oldest month starts
+ * at the week of the window's first day, not with weeks of empty days.
+ */
+export function monthDays(month: string, windowStart: string): { blanks: number; dates: string[] } {
+    const weekday = (date: string) => (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const first = `${month}-01`;
+    const week = addDays(windowStart, -weekday(windowStart));
+    const from = windowStart > first && week > first ? week : first;
+    const length = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+    const dates = Array.from({ length: length - Number(from.slice(8)) + 1 }, (_, index) => addDays(from, index));
+    return { blanks: weekday(from), dates };
 }

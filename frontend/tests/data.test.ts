@@ -1,11 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_LIMITS, addDays, bins, compliance, latestNight, level, nightsIn, roomNights, windowEnd } from "../src/data";
+import {
+    DEFAULT_LIMITS,
+    addDays,
+    bins,
+    compliance,
+    cutOver,
+    latestNight,
+    level,
+    monthDays,
+    nightsIn,
+    roomNights,
+    sessionBar,
+    steppedNights,
+    windowEnd,
+} from "../src/data";
 import type { Night } from "../src/types";
 
 const night = (date: string, fields: Partial<Night> = {}): Night => ({ date, usage_minutes: 400, ahi: 2, ...fields });
 
 describe("days", () => {
+    // A zone whose clocks change, as in UTC a day counted in local time is never lost.
+    const zone = process.env.TZ;
+    beforeEach(() => {
+        process.env.TZ = "Europe/Helsinki";
+    });
+    afterEach(() => {
+        process.env.TZ = zone;
+    });
+
     it("move across a month and DST without losing a day", () => {
         expect(addDays("2026-03-29", 1)).toBe("2026-03-30");
         expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
@@ -33,15 +56,18 @@ describe("levels", () => {
         ["ahi", 4.9, "good"],
         ["ahi", 5, "high"],
         ["ahi", 9.9, "high"],
-        ["ahi", 10, "bad"],
+        ["ahi", 10, "high"],
+        ["ahi", 10.1, "bad"],
         ["leak", 23.9, "good"],
         ["leak", 24, "high"],
         ["leak", 39.9, "high"],
-        ["leak", 40, "bad"],
+        ["leak", 40, "high"],
+        ["leak", 40.1, "bad"],
         ["usage", 4, "good"],
         ["usage", 3.9, "high"],
         ["usage", 0, "bad"],
         ["score", 80, "good"],
+        ["score", 79, "high"],
         ["score", 60, "high"],
         ["score", 59, "bad"],
     ] as const)("%s %d is %s", (metric, value, expected) => {
@@ -58,7 +84,62 @@ describe("levels", () => {
     });
 });
 
+describe("the session on the timeline from 20 to 12", () => {
+    const bar = (start: string, end: string, date = "2026-11-30") => sessionBar(night(date, { start, end }), "Europe/Helsinki");
+
+    it("crosses midnight and the end of a month", () => {
+        expect(bar("2026-11-30T20:00:00+00:00", "2026-12-01T04:00:00+00:00")).toEqual({ left: 12.5, width: 50 });
+    });
+
+    it("starts after midnight on the night's own place", () => {
+        expect(bar("2026-11-30T22:00:00+00:00", "2026-12-01T06:00:00+00:00")).toEqual({ left: 25, width: 50 });
+    });
+
+    it("is cut at the ends, and stays inside when it is wholly outside them", () => {
+        expect(bar("2026-11-30T16:00:00+00:00", "2026-12-01T12:00:00+00:00")).toEqual({ left: 0, width: 100 });
+        expect(bar("2026-11-30T12:00:00+00:00", "2026-11-30T13:00:00+00:00")).toEqual({ left: 0, width: 1 });
+        expect(bar("2026-12-01T12:00:00+00:00", "2026-12-01T13:00:00+00:00")).toEqual({ left: 99, width: 1 });
+    });
+
+    it("isn't there without a start", () => {
+        expect(sessionBar(night("2026-11-30"), "Europe/Helsinki")).toBeUndefined();
+    });
+});
+
+describe("a month of the calendar", () => {
+    it("has its days after the empty places of its first week", () => {
+        const { blanks, dates } = monthDays("2026-10", "2026-01-01");
+        expect([blanks, dates[0], dates.at(-1), dates.length]).toEqual([3, "2026-10-01", "2026-10-31", 31]);
+    });
+
+    it("starts at the week of the window's first day when it is the oldest", () => {
+        const { blanks, dates } = monthDays("2026-10", "2026-10-22");
+        expect([blanks, dates[0], dates.at(-1)]).toEqual([0, "2026-10-19", "2026-10-31"]);
+        // A first week that begins in the month before starts at the month's first day.
+        expect(monthDays("2026-10", "2026-10-03")).toMatchObject({ blanks: 3 });
+    });
+});
+
 describe("the nights", () => {
+    it("can be stepped through where the machine was used, or all of them when it never was", () => {
+        const unused = night("2026-11-22", { usage_minutes: 0 });
+        expect(steppedNights([night("2026-11-21"), unused, night("2026-11-23")]).map(({ date }) => date)).toEqual([
+            "2026-11-21",
+            "2026-11-23",
+        ]);
+        expect(steppedNights([unused])).toEqual([unused]);
+    });
+
+    it("are cut at ten times the limit set, the usage and the score never", () => {
+        const limits = { ...DEFAULT_LIMITS, ahi_limit: 2.5 };
+        expect((["ahi", "leak", "usage", "score"] as const).map((metric) => cutOver(metric, limits))).toEqual([
+            25,
+            240,
+            undefined,
+            undefined,
+        ]);
+    });
+
     it("show the newest used night as last night, past a night without use", () => {
         expect(latestNight([night("2026-11-22"), night("2026-11-23", { usage_minutes: 0 })])?.date).toBe("2026-11-22");
         expect(latestNight([night("2026-11-23", { usage_minutes: 0 })])?.date).toBe("2026-11-23");

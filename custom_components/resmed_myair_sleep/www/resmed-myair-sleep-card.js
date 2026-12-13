@@ -1,4 +1,4 @@
-/*! resmed-myair-sleep-card 1.0.2 | MIT License */
+/*! resmed-myair-sleep-card 2.0.0 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -596,76 +596,281 @@ function r5(r6) {
   return n4({ ...r6, state: true, attribute: false });
 }
 
-// src/charts.ts
+// src/actions.ts
+var HOLD_MS = 500;
+var DOUBLE_TAP_MS = 250;
+function hasAction(action) {
+  return action !== void 0 && action.action !== "none";
+}
+function isTappable(config) {
+  return config.tap_action === void 0 || hasAction(config.tap_action) || hasAction(config.hold_action) || hasAction(config.double_tap_action);
+}
+var GestureDetector = class {
+  constructor(config, fire) {
+    this.config = config;
+    this.fire = fire;
+    this.held = false;
+  }
+  pointerDown(event) {
+    this.held = false;
+    clearTimeout(this.holdTimer);
+    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
+      this.holdTimer = setTimeout(() => {
+        this.held = true;
+        this.fire("hold");
+      }, HOLD_MS);
+    }
+  }
+  pointerUp() {
+    clearTimeout(this.holdTimer);
+  }
+  click() {
+    if (this.held) {
+      this.held = false;
+      return;
+    }
+    if (!hasAction(this.config()?.double_tap_action)) {
+      this.fire("tap");
+      return;
+    }
+    if (this.tapTimer !== void 0) {
+      clearTimeout(this.tapTimer);
+      this.tapTimer = void 0;
+      this.fire("double_tap");
+      return;
+    }
+    this.tapTimer = setTimeout(() => {
+      this.tapTimer = void 0;
+      this.fire("tap");
+    }, DOUBLE_TAP_MS);
+  }
+  dispose() {
+    clearTimeout(this.holdTimer);
+    clearTimeout(this.tapTimer);
+    this.tapTimer = void 0;
+  }
+};
+
+// src/list-size.ts
+var ROW_PX = 56;
+var ROW_GAP_PX = 8;
+var REMOVED_OPTIONS = ["height_mode", "max_height", "row_step", "scroll_indicator"];
+function removedOptions(config) {
+  return REMOVED_OPTIONS.filter((name) => name in config);
+}
+function rowsHeight(rows) {
+  return rows * (ROW_PX + ROW_GAP_PX) - ROW_GAP_PX;
+}
+function validListRows(config) {
+  const rows = config.list_rows;
+  return rows === void 0 || rows === null || Number.isInteger(rows) && rows >= 1;
+}
+function layoutRows(config) {
+  return config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+}
+function ownHeight(config) {
+  if (typeof config.rows === "number") {
+    return rowsHeight(config.rows);
+  }
+  return typeof config.height === "number" ? config.height : void 0;
+}
+function heightStyle(config, layout) {
+  if (layout === "grid" && typeof layoutRows(config) === "number") {
+    return "height: 100%";
+  }
+  const height = ownHeight(config);
+  return height === void 0 ? "" : `height: ${height}px`;
+}
+
+// src/types.ts
+var VIEWS = ["last_night", "nights", "room"];
+var LAYOUTS = ["full", "line"];
+var METRICS_LAYOUTS = ["chooser", "charts"];
+var ROOM_CHARTS = ["bins", "scatter"];
+var METRICS = ["ahi", "usage", "leak", "score"];
+var ROOMS = ["temperature", "humidity"];
+var LINES = ["none", ...ROOMS];
+var DEFAULT_DAYS = 90;
+var DEFAULT_CALENDAR_DAYS = 360;
+function metricsOf(config) {
+  return METRICS.filter((metric) => config.metrics?.includes(metric) ?? true);
+}
+function roomsOf(config) {
+  return ROOMS.filter((room) => config.rooms?.includes(room) ?? true);
+}
+function asCharts(config) {
+  return config.metrics_layout === "charts" && metricsOf(config).length > 1;
+}
+function hasCalendar(config) {
+  return config.view === "nights" && !asCharts(config) && metricsOf(config).some((metric) => config.calendars?.includes(metric));
+}
+function hasBars(config) {
+  return config.view === "nights" && !asCharts(config) && metricsOf(config).some((metric) => !config.calendars?.includes(metric));
+}
+function isLine(config) {
+  return config.layout === "line" && (config.view ?? "last_night") === "last_night";
+}
+
+// src/size.ts
+var ROW_STEP_PX = 64;
+var ROW_GAP_PX2 = 8;
+var PART_GAP = 12;
+var EDGES = 2 * 16 + 2 * 1;
+var HEADER = 32;
+var SEGMENTS = 28;
+var PILLS = 26;
 var AXIS = 18;
+var SMALL_LABEL = 18;
+var SMALL_GAP = 6;
+var CALENDAR_LEGEND = 16;
+var BINS_HEAD = 18;
+var BIN = 28;
+var BARS = { least: 40, preferred: 80 };
+var SMALL = { least: 40, preferred: 50 };
+var SCATTER = { least: 60, preferred: 100 };
+var LIST_LEAST = { calendar: 64, bins: 48 };
+var DEFAULT_LIST_ROWS = 3;
+var LAST_NIGHT = { least: 4, preferred: 5 };
+function titleOf(config, fallback) {
+  return config.title === void 0 || config.title === null ? fallback : String(config.title).trim();
+}
+function hasHeader(config) {
+  return config.view !== "nights" || hasCalendar(config) || Boolean(config.icon) || titleOf(config, "-") !== "";
+}
+function listMost(config) {
+  return (config.list_rows ?? DEFAULT_LIST_ROWS) * ROW_STEP_PX;
+}
+function above(config, choices) {
+  return EDGES + (hasHeader(config) ? HEADER + PART_GAP : 0) + (choices > 1 ? SEGMENTS + PART_GAP : 0);
+}
+function smallRest(count) {
+  return count * SMALL_LABEL + (count - 1) * SMALL_GAP + AXIS;
+}
+function contentHeight(config, room, bins2) {
+  if (config.view === "room") {
+    const top2 = above(config, roomsOf(config).length);
+    if (config.room_chart === "scatter") return top2 + SCATTER[room] + AXIS;
+    return top2 + BINS_HEAD + (room === "least" ? LIST_LEAST.bins : Math.min(Math.max(1, bins2) * BIN, listMost(config)));
+  }
+  const count = metricsOf(config).length;
+  if (asCharts(config)) return above(config, 1) + smallRest(count) + count * SMALL[room];
+  const top = above(config, count);
+  const bars = hasBars(config) ? top + BARS[room] + AXIS + PART_GAP + PILLS : 0;
+  const list = room === "least" ? LIST_LEAST.calendar : listMost(config);
+  const calendar = hasCalendar(config) ? top + list + PART_GAP + CALENDAR_LEGEND : 0;
+  return Math.max(bars, calendar);
+}
+function rowsFor(pixels) {
+  return Math.ceil((pixels + ROW_GAP_PX2) / ROW_STEP_PX - 1e-9);
+}
+function leastRows(config) {
+  if (isLine(config)) return 1;
+  return (config.view ?? "last_night") === "last_night" ? LAST_NIGHT.least : rowsFor(contentHeight(config, "least", 1));
+}
+function ownRows(config, bins2) {
+  if (isLine(config)) return 1;
+  if ((config.view ?? "last_night") === "last_night") return LAST_NIGHT.preferred;
+  return Math.max(leastRows(config), rowsFor(contentHeight(config, "preferred", bins2)));
+}
+function layoutRows2(config) {
+  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
+  return typeof rows === "number" ? rows : void 0;
+}
+function cardHeight(config, layout, bins2) {
+  const least = leastRows(config);
+  const set = (layout === "grid" ? layoutRows2(config) : void 0) ?? config.rows ?? void 0;
+  if (isLine(config)) return rowsHeight(1);
+  if (set !== void 0) return rowsHeight(Math.max(least, set));
+  if (typeof config.height === "number") return Math.max(rowsHeight(least), config.height);
+  return rowsHeight(ownRows(config, bins2));
+}
+
+// src/charts.ts
 var BORDER = 2;
 var NUMBER_HEIGHT = 15;
 var NUMBER_GAP = 3;
 var LABEL_HALF = 18;
 var NUMBERS = 34;
 var EDGE = 10;
+var LEGEND = 24;
+var LEGEND_SHARE = 0.3;
+var legendRoom = (plot) => Math.min(LEGEND, plot * LEGEND_SHARE);
 function axisLabel(x2, width, y3, label) {
   const anchor = x2 < LABEL_HALF ? "start" : x2 > width - LABEL_HALF ? "end" : "middle";
   return w`<text class="axis" x=${anchor === "start" ? 0 : anchor === "end" ? width : x2} y=${y3} text-anchor=${anchor}>${label}</text>`;
 }
-var numberAt = (y3, label) => b2`<span class="number" style="top: ${y3 + NUMBER_GAP}px">${label}</span>`;
-function goalLabel(y3, label, widest) {
+var numberAt = (y3, label) => b2`<span class="look-plate number" style="top: ${y3 + NUMBER_GAP}px">${label}</span>`;
+function goalLabel(y3, label, widest, headroom) {
   const over = y3 - NUMBER_HEIGHT - NUMBER_GAP;
-  const top = over < NUMBER_GAP ? y3 + NUMBER_GAP : over;
-  return b2`<span class="number goal-label" style="top: ${top}px; left: max(60px, calc(${widest}ch + 18px))">${label}</span>`;
+  const top = over < headroom + NUMBER_GAP ? y3 + NUMBER_GAP : over;
+  return b2`<span class="look-plate number goal-label" style="top: ${top}px; left: max(60px, calc(${widest}ch + 18px))"
+        >${label}</span
+    >`;
 }
 function roundTop(value) {
-  const step2 = value / 4;
-  const power = 10 ** Math.floor(Math.log10(step2 || 1));
-  const nice = [1, 2, 2.5, 5, 10].find((factor) => factor * power >= step2) ?? 10;
+  const step = value / 4;
+  const power = 10 ** Math.floor(Math.log10(step || 1));
+  const nice = [1, 2, 2.5, 5, 10].find((factor) => factor * power >= step) ?? 10;
   return nice * power * 4;
 }
 function barChart(bars, options) {
-  const { goal, dates, line, hovered } = options;
+  const { goal, dates, line } = options;
+  const hovered = bars.findIndex((bar) => bar.date === options.hovered);
   const width = options.width - BORDER;
   const plot = options.height - BORDER - (dates ? AXIS : 0);
   const values = bars.flatMap((bar) => bar.value === void 0 ? [] : [bar.value]);
-  const top = roundTop(Math.max(1, ...values, goal ? goal.value * 1.25 : 0));
-  const y3 = (value) => (1 - value / top) * plot;
+  const { cut = Infinity } = options;
+  const top = roundTop(Math.max(1, ...values.filter((value) => value <= cut), goal ? goal.value * 1.25 : 0));
+  const headroom = options.legend ? legendRoom(plot) : 0;
+  const y3 = (value) => headroom + (1 - value / top) * (plot - headroom);
   const slot = width / Math.max(1, bars.length);
   const barWidth = Math.max(1, slot * 0.7);
   const scale = line && lineScale(line);
   const topLabel = [options.number(top), options.unit].filter(Boolean).join(" ");
-  return b2`<div class="plot" style="height: ${plot + BORDER}px">
+  return b2`<div class="look-plot" style="height: ${plot + BORDER}px">
             <svg width=${width} height=${plot} role="img">
                 <line class="grid" x1="0" x2=${width} y1=${y3(top / 2)} y2=${y3(top / 2)}></line>
-                ${hovered === void 0 || hovered >= bars.length ? A : w`<rect class="hover" x=${hovered * slot} y="0" width=${slot} height=${plot}></rect>`}
+                ${headroom ? w`<line class="grid" x1="0" x2=${width} y1=${headroom} y2=${headroom}></line>` : A}
+                ${hovered < 0 ? A : w`<rect class="hover" x=${hovered * slot} y="0" width=${slot} height=${plot}></rect>`}
                 ${bars.map(
-    (bar, index) => bar.value === void 0 ? A : w`<rect x=${index * slot + (slot - barWidth) / 2} y=${Math.min(plot - 1, y3(bar.value))} width=${barWidth}
-                              height=${Math.max(1, plot - y3(bar.value))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
-                              fill-opacity=${line ? 0.5 : 1}></rect>`
+    (bar, index) => bar.value === void 0 ? A : w`<rect x=${index * slot + (slot - barWidth) / 2} y=${Math.min(plot - 1, Math.max(headroom, y3(bar.value)))} width=${barWidth}
+                              height=${Math.min(plot - headroom, Math.max(1, plot - y3(bar.value)))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
+                              fill-opacity=${line ? 0.5 : 1}></rect>
+                              ${bar.value > top ? cutMark(index * slot + slot / 2, headroom, barWidth, bar.color) : A}`
   )}
                 ${goal ? w`<line class="goal" x1="0" x2=${width} y1=${y3(goal.value)} y2=${y3(goal.value)}></line>` : A}
-                ${line && scale ? lineOver(line, scale, plot, slot) : A}
-                ${bars.map((_2, index) => w`<rect class="hit" data-index=${index} x=${index * slot} y="0" width=${slot} height=${plot}></rect>`)}
+                ${line && scale ? lineOver(line, scale, { plot, headroom }, slot) : A}
+                ${bars.map((bar, index) => w`<rect class="hit" data-date=${bar.date} x=${index * slot} y="0" width=${slot} height=${plot}></rect>`)}
             </svg>
-            ${numberAt(0, topLabel)} ${numberAt(y3(top / 2), options.number(top / 2))}
-            ${goal ? goalLabel(y3(goal.value), goal.label, topLabel.length) : A}
-            ${line && scale ? b2`<span class="number right" style="top: ${NUMBER_GAP}px">${line.label(scale.high)}</span
-                          ><span class="number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>` : A}
+            ${numberAt(headroom, topLabel)} ${numberAt(y3(top / 2), options.number(top / 2))}
+            ${goal ? goalLabel(y3(goal.value), goal.label, topLabel.length, headroom) : A}
+            ${line && scale ? b2`<span class="look-plate number right" style="top: ${headroom + NUMBER_GAP}px">${line.label(scale.high)}</span
+                          ><span class="look-plate number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>` : A}
+            ${options.legend ?? A}
         </div>
         ${dates ? b2`<svg width=${options.width} height=${AXIS}>
                       ${[...dates].map(([index, label]) => axisLabel(index * slot + slot / 2 + 1, options.width, AXIS - 4, label))}
                   </svg>` : A}`;
 }
-function tooltipPosition(column, card, chartTop, scale) {
-  const middle = (column.left + column.width / 2 - card.left) / scale;
+function cutMark(x2, y3, width, color) {
+  const half = width / 2 + 3;
+  return w`<path class="break" d="M${x2 - half},${y3 + 13}l${2 * half},-5M${x2 - half},${y3 + 18}l${2 * half},-5"></path>
+        <path d="M${x2 - 4},${y3 + 5}l4,-4l4,4" fill="none" stroke=${color} stroke-width="1.5"></path>`;
+}
+var TIP_GAP = 6;
+function tooltipPosition(part, card, top, scale) {
+  const middle = (part.left + part.width / 2 - card.left) / scale;
   const width = card.width / scale;
   const flip = middle > width / 2;
-  const gap = column.width / scale;
-  return { x: flip ? width - middle + gap : middle + gap, top: (chartTop - card.top) / scale, flip };
+  const gap = part.width / scale / 2 + TIP_GAP;
+  return { x: flip ? width - middle + gap : middle + gap, top: (top - card.top) / scale, flip };
 }
 function lineScale(line) {
   const present = line.values.flatMap((value) => value === void 0 ? [] : [value]);
   return present.length ? { low: Math.floor(Math.min(...present)) - 1, high: Math.ceil(Math.max(...present)) + 1 } : void 0;
 }
-function lineOver(line, { low, high }, plot, slot) {
-  const y3 = (value) => (1 - (value - low) / (high - low)) * plot;
+function lineOver(line, { low, high }, { plot, headroom }, slot) {
+  const y3 = (value) => headroom + (1 - (value - low) / (high - low)) * (plot - headroom);
   const x2 = (index) => index * slot + slot / 2;
   let path = "";
   let drawing = false;
@@ -684,59 +889,44 @@ function lineOver(line, { low, high }, plot, slot) {
   )}`;
 }
 function scatter(points, options) {
-  const { step: step2, headroom } = options;
+  const { step } = options;
   const width = options.width - BORDER;
   const plot = options.height - BORDER - AXIS;
+  const headroom = legendRoom(plot);
   const xs = points.map((point) => point.x);
-  const low = Math.floor(Math.min(...xs) - step2 / 2);
-  const high = Math.ceil(Math.max(...xs) + step2 / 2);
+  const low = Math.floor(Math.min(...xs) - step / 2);
+  const high = Math.ceil(Math.max(...xs) + step / 2);
   const top = roundTop(Math.max(options.goal ? options.goal * 1.6 : 0, ...points.map((point) => point.y)));
   const x2 = (value) => NUMBERS + (value - low) / (high - low) * (width - NUMBERS - EDGE);
   const y3 = (value) => headroom + (1 - value / top) * (plot - headroom);
-  const ticks = [];
-  for (let tick = Math.ceil(low / step2) * step2; tick <= high; tick += step2) {
-    ticks.push(tick);
+  const ticks2 = [];
+  for (let tick = Math.ceil(low / step) * step; tick <= high; tick += step) {
+    ticks2.push(tick);
   }
   const quarters = y3(0) - y3(top / 4) < NUMBER_HEIGHT + NUMBER_GAP ? [1, 2] : [1, 2, 3, 4];
   const lines = quarters.map((quarter) => top / quarters.length * quarter);
-  return b2`<div class="plot" style="height: ${plot + BORDER}px">
+  return b2`<div class="look-plot" style="height: ${plot + BORDER}px">
             <svg width=${width} height=${plot} role="img">
                 ${lines.filter((tick) => y3(tick) > 0).map((tick) => w`<line class="grid" x1="0" x2=${width} y1=${y3(tick)} y2=${y3(tick)}></line>`)}
-                ${ticks.map((tick) => w`<line class="grid" x1=${x2(tick)} x2=${x2(tick)} y1="0" y2=${plot}></line>`)}
+                ${ticks2.map((tick) => w`<line class="grid" x1=${x2(tick)} x2=${x2(tick)} y1="0" y2=${plot}></line>`)}
                 ${options.goal === void 0 ? A : w`<line class="goal" x1="0" x2=${width} y1=${y3(options.goal)} y2=${y3(options.goal)}></line>`}
             </svg>
             ${lines.map((tick) => numberAt(y3(tick), tick === top ? `${options.number(tick)} ${options.unit}` : options.number(tick)))}
             <svg class="dots" width=${width} height=${plot}>
                 ${points.filter((point) => !point.hidden).map(
-    (point) => w`<circle cx=${x2(point.x)} cy=${y3(point.y)} r="4.5" fill=${point.color} fill-opacity="0.85"><title>${point.tooltip}</title></circle>`
+    (point) => w`<circle cx=${x2(point.x)} cy=${y3(point.y)} r="4.5" fill=${point.color} fill-opacity="0.85"
+                                class="hit" data-date=${point.date}></circle>`
   )}
             </svg>
             ${options.legend}
         </div>
         <svg width=${options.width} height=${AXIS}>
-            ${ticks.map((tick) => axisLabel(x2(tick) + 1, options.width, AXIS - 4, options.xLabel(tick)))}
+            ${ticks2.map((tick) => axisLabel(x2(tick) + 1, options.width, AXIS - 4, options.xLabel(tick)))}
         </svg>`;
-}
-function timeline(options) {
-  const { width } = options;
-  const from = 20;
-  const to = 36;
-  const x2 = (hour) => (Math.min(to, Math.max(from, hour)) - from) / (to - from) * width;
-  const hours = [20, 24, 28, 32, 36];
-  const bar = options.start === void 0 || options.end === void 0 ? A : w`<rect class="session" x=${x2(options.start)} y="4.5" width=${Math.max(2, x2(options.end) - x2(options.start))} height="19" rx="3"></rect>
-                <text class="session-label" x=${x2(options.start) + 6} y="18">${options.startLabel}</text>
-                <text class="session-label" x=${x2(options.end) - 6} y="18" text-anchor="end">${options.endLabel}</text>`;
-  return w`<svg width=${width} height="46" role="img">
-        <rect class="night" x="0.5" y="0.5" width=${width - 1} height="27" rx="4.5"></rect>
-        ${hours.slice(1, -1).map((hour) => w`<line class="grid" x1=${x2(hour)} x2=${x2(hour)} y1="1" y2="27"></line>`)}
-        ${hours.map((hour) => axisLabel(x2(hour), width, 42, options.hourLabel(hour % 24)))}
-        ${bar}
-    </svg>`;
 }
 
 // src/const.ts
-var CARD_VERSION = "1.0.2";
-var DEFAULT_SCROLL_INDICATOR = "both";
+var CARD_VERSION = "2.0.0";
 
 // src/data.ts
 var DEFAULT_LIMITS = { ahi_limit: 5, leak_limit: 24, usage_hours: 4 };
@@ -754,15 +944,18 @@ function metricValue(night, metric) {
 function used(night) {
   return (night?.usage_minutes ?? 0) > 0;
 }
+function badOver(metric, limits) {
+  return metric === "ahi" ? 2 * limits.ahi_limit : Math.round(limits.leak_limit * 50 / 3) / 10;
+}
 function level(metric, value, limits) {
   if (value === void 0) {
     return void 0;
   }
   switch (metric) {
     case "ahi":
-      return value < limits.ahi_limit ? "good" : value < 2 * limits.ahi_limit ? "high" : "bad";
+      return value < limits.ahi_limit ? "good" : value <= badOver("ahi", limits) ? "high" : "bad";
     case "leak":
-      return value < limits.leak_limit ? "good" : value < limits.leak_limit * 5 / 3 ? "high" : "bad";
+      return value < limits.leak_limit ? "good" : value <= badOver("leak", limits) ? "high" : "bad";
     case "usage":
       return value >= limits.usage_hours ? "good" : value > 0 ? "high" : "bad";
     case "score":
@@ -771,6 +964,14 @@ function level(metric, value, limits) {
 }
 function latestNight(nights) {
   return [...nights].reverse().find(used) ?? nights.at(-1);
+}
+function steppedNights(nights) {
+  const stepped = nights.filter(used);
+  return stepped.length ? stepped : nights;
+}
+var CUT_TIMES = 10;
+function cutOver(metric, limits) {
+  return metric === "ahi" ? CUT_TIMES * limits.ahi_limit : metric === "leak" ? CUT_TIMES * limits.leak_limit : void 0;
 }
 function windowEnd(nights, today) {
   const yesterday = addDays(today, -1);
@@ -793,19 +994,19 @@ function roomStep(room) {
   return room === "temperature" ? 1 : 5;
 }
 function bins(nights, room) {
-  const step2 = roomStep(room);
+  const step = roomStep(room);
   const groups = /* @__PURE__ */ new Map();
   for (const night of nights) {
     const value = night[room];
     if (!used(night) || value === void 0 || night.ahi === void 0) {
       continue;
     }
-    const from = Math.floor(value / step2) * step2;
+    const from = Math.floor(value / step) * step;
     groups.set(from, [...groups.get(from) ?? [], night.ahi]);
   }
   return [...groups.entries()].sort(([a3], [b3]) => a3 - b3).map(([from, values]) => ({
     from,
-    to: from + step2,
+    to: from + step,
     average: values.reduce((sum, value) => sum + value, 0) / values.length,
     least: Math.min(...values),
     most: Math.max(...values),
@@ -815,6 +1016,100 @@ function bins(nights, room) {
 function roomNights(nights, room) {
   return nights.filter((night) => used(night) && night.ahi !== void 0 && night[room] !== void 0);
 }
+var NIGHT = { from: 20, to: 36, every: 4 };
+function placeOfHour(hour) {
+  const { from, to } = NIGHT;
+  return (Math.min(to, Math.max(from, hour)) - from) / (to - from) * 100;
+}
+function hourOfNight(iso, date, timeZone) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date(iso));
+  const part = (type) => parts.find((entry) => entry.type === type)?.value ?? "0";
+  const day = `${part("year")}-${part("month")}-${part("day")}`;
+  const hour = Number(part("hour")) + Number(part("minute")) / 60;
+  return day > date ? hour + 24 : hour;
+}
+function sessionBar(night, timeZone) {
+  if (!night.start || !night.end) {
+    return void 0;
+  }
+  const left = Math.min(99, placeOfHour(hourOfNight(night.start, night.date, timeZone)));
+  return { left, width: Math.max(1, placeOfHour(hourOfNight(night.end, night.date, timeZone)) - left) };
+}
+function monthDays(month, windowStart) {
+  const weekday = (date) => ((/* @__PURE__ */ new Date(`${date}T00:00:00Z`)).getUTCDay() + 6) % 7;
+  const first = `${month}-01`;
+  const week = addDays(windowStart, -weekday(windowStart));
+  const from = windowStart > first && week > first ? week : first;
+  const length = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  const dates = Array.from({ length: length - Number(from.slice(8)) + 1 }, (_2, index) => addDays(from, index));
+  return { blanks: weekday(from), dates };
+}
+
+// src/editor-parts.ts
+function helperOf(text, name) {
+  const key = `editor.${name}_helper`;
+  const helper = text(key);
+  return helper === key ? void 0 : helper;
+}
+function dropdown(name, values, text) {
+  return {
+    name,
+    required: true,
+    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+  };
+}
+function layoutField(layouts, text) {
+  return dropdown("layout", layouts, text);
+}
+function listRowsField(held) {
+  return held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }];
+}
+function interactionsSection() {
+  return {
+    type: "expandable",
+    name: "interactions",
+    flatten: true,
+    schema: [
+      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
+      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
+      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
+    ]
+  };
+}
+var TYPING_MS = 350;
+function typedOnly(after, before, texts) {
+  const a3 = after ?? {};
+  const b3 = before ?? {};
+  const changed = [.../* @__PURE__ */ new Set([...Object.keys(a3), ...Object.keys(b3)])].filter((key) => JSON.stringify(a3[key]) !== JSON.stringify(b3[key]));
+  return changed.length > 0 && changed.every((key) => texts.includes(key));
+}
+var Typing = class {
+  constructor(host, send) {
+    this.send = send;
+    host.addEventListener("focusout", () => {
+      if (this.pending !== void 0) this.now();
+    });
+  }
+  /** A change made: a typed one waits, any other goes now. */
+  changed(typed) {
+    window.clearTimeout(this.pending);
+    if (typed) this.pending = window.setTimeout(() => this.now(), TYPING_MS);
+    else this.now();
+  }
+  now() {
+    window.clearTimeout(this.pending);
+    this.pending = void 0;
+    this.send();
+  }
+};
 
 // src/localize/languages/en.json
 var en_default = {
@@ -822,12 +1117,15 @@ var en_default = {
     name: "ResMed myAir Sleep",
     description: "A CPAP's last night, how the nights have gone, and AHI against the bedroom's temperature and humidity",
     no_nights: "No nights yet.",
-    duration: "{hours} h {minutes} min"
+    duration: "{hours} h {minutes} min",
+    hours: "h",
+    minutes: "min"
   },
   view: {
     last_night: "Last night",
     nights: "Nights",
-    room: "Sleep and the room"
+    room: "Sleep and the room",
+    night: "Night"
   },
   metric: {
     ahi: "AHI",
@@ -840,19 +1138,15 @@ var en_default = {
     at_least: "at least {value}"
   },
   last: {
-    score: "{score} points",
-    no_session: "The night's start time isn't known.",
+    points_short: "p",
+    no_session: "The start time isn't known",
     mask_pairs: "Mask on/off",
-    part_usage: "Usage",
-    part_ahi: "AHI",
-    part_mask: "Mask",
-    part_leak: "Leak"
+    mask_pairs_short: "On/off",
+    earlier: "Earlier night",
+    later: "Later night"
   },
   calendar: {
     compliance: "{value} % kept, 30 days",
-    good: "good",
-    high: "high",
-    bad: "poor",
     unused: "no use"
   },
   room: {
@@ -862,10 +1156,9 @@ var en_default = {
     nights: "{count} nights",
     empty: "No night has the bedroom's temperature or humidity yet.",
     average_ahi: "average AHI",
-    ahi_nights: "AHI \xB7 nights",
-    bin_tooltip: "{count} nights, AHI {least}\u2013{most}",
-    leak_below: "leak below {value}",
-    leak_over: "over {value} L/min"
+    ahi_nights: "avg AHI \xB7 nights",
+    range_ahi: "range",
+    nights_label: "nights"
   },
   editor: {
     entity: "Sensor of the machine",
@@ -873,15 +1166,25 @@ var en_default = {
     view_last_night: "Last night",
     view_nights: "Nights over time",
     view_room: "Sleep and the room",
-    nights_chart: "Chart",
-    nights_chart_bars: "Bars",
-    nights_chart_charts: "Four small charts",
-    nights_chart_calendar: "Calendar",
+    layout: "Layout",
+    layout_full: "Full",
+    layout_line: "Line",
+    title: "Title",
+    title_helper: "Left empty, the title shown is the view's name. If a space is set as its content, the title is hidden. With no title and no icon the whole header is hidden, unless it says something else too.",
+    icon: "Icon",
+    night_arrows: "Arrows to earlier nights",
+    metrics: "Details shown",
+    metrics_layout: "How they are shown",
+    metrics_layout_chooser: "One at a time",
+    metrics_layout_charts: "All as small charts",
     metric: "Shown first",
     metric_ahi: "AHI",
     metric_usage: "Usage",
     metric_leak: "Leak",
     metric_score: "Score",
+    shown_as: "{name}, shown as",
+    shown_as_bars: "Bars",
+    shown_as_calendar: "Calendar",
     room_line: "Line over the bars",
     room_line_none: "None",
     room_line_temperature: "Temperature",
@@ -889,31 +1192,29 @@ var en_default = {
     room_chart: "Chart",
     room_chart_bins: "Averages by range",
     room_chart_scatter: "Each night as a dot",
+    rooms: "Details shown",
     room: "Shown first",
     room_temperature: "Temperature",
     room_humidity: "Humidity",
-    days: "Days back",
+    days: "Length of the chart",
+    calendar_days: "Length of the calendar",
     days_unit: "days",
+    list_rows: "Greatest height of the list, in rows",
+    list_rows_calendar: "Height of the calendar, in rows",
+    list_rows_helper: "Rows mean the rows of a sections view. Content longer than this scrolls.",
     limits: "Limits for the colours",
     ahi_limit: "AHI is good below",
     leak_limit: "Leak is good below (L/min)",
     usage_hours: "Usage is good from (h)",
-    scroll_indicator: "Scrolling",
-    scroll_indicator_helper: "Shown when the card's height is limited and its content doesn't all fit",
-    scroll_indicator_both: "Faded edge and scrollbar",
-    scroll_indicator_fade: "Faded edge",
-    scroll_indicator_scrollbar: "Scrollbar",
-    row_step: "Height rounding",
-    row_step_helper: "On automatic rows the card rounds its height to whole or half rows",
-    row_step_full: "Whole rows",
-    row_step_half: "Half rows"
+    interactions: "Interactions",
+    tap_action: "Tap",
+    hold_action: "Hold",
+    double_tap_action: "Double tap"
   },
   error: {
+    removed_options: "These options are no longer used, {options}. Remove them. The README's upgrade section has more.",
     invalid_configuration: "Choose a sensor of ResMed myAir Sleep",
-    invalid_option: "An option has a value the card doesn't know",
-    invalid_height: "The height is auto, fixed or max, and the heights in pixels",
-    invalid_row_step: "The row step is full or half",
-    invalid_scroll_indicator: "Scrolling is both, fade or scrollbar",
+    invalid_option: "Unknown value in {options}",
     entity_not_found: "Sensor {entity} isn't found",
     not_supported: "{entity} isn't a sensor of ResMed myAir Sleep",
     fetch_failed: "The nights couldn't be fetched. Trying again in a minute."
@@ -926,12 +1227,15 @@ var fi_default = {
     name: "ResMed myAir -uni",
     description: "CPAP-laitteen viime y\xF6, \xF6iden kehitys ja AHI:n vaihtelu makuuhuoneen l\xE4mp\xF6tilan ja kosteuden mukaan",
     no_nights: "Ei viel\xE4 \xF6it\xE4.",
-    duration: "{hours} h {minutes} min"
+    duration: "{hours} h {minutes} min",
+    hours: "h",
+    minutes: "min"
   },
   view: {
     last_night: "Viime y\xF6",
     nights: "Y\xF6t",
-    room: "Uni ja huone"
+    room: "Uni ja huone",
+    night: "Y\xF6"
   },
   metric: {
     ahi: "AHI",
@@ -944,19 +1248,15 @@ var fi_default = {
     at_least: "v\xE4hint\xE4\xE4n {value}"
   },
   last: {
-    score: "{score} pistett\xE4",
-    no_session: "Y\xF6n alkamisaika ei ole tiedossa.",
+    points_short: "p",
+    no_session: "Alkamisaika ei ole tiedossa",
     mask_pairs: "Maskin irrotukset",
-    part_usage: "K\xE4ytt\xF6",
-    part_ahi: "AHI",
-    part_mask: "Maski",
-    part_leak: "Vuoto"
+    mask_pairs_short: "Irrotukset",
+    earlier: "Edellinen y\xF6",
+    later: "Seuraava y\xF6"
   },
   calendar: {
     compliance: "Hoitoon sitoutuminen {value} %, 30 pv",
-    good: "hyv\xE4",
-    high: "koholla",
-    bad: "huono",
     unused: "ei k\xE4ytt\xF6\xE4"
   },
   room: {
@@ -966,10 +1266,9 @@ var fi_default = {
     nights: "{count} y\xF6t\xE4",
     empty: "Yhdelt\xE4k\xE4\xE4n y\xF6lt\xE4 ei ole viel\xE4 makuuhuoneen l\xE4mp\xF6tilaa tai kosteutta.",
     average_ahi: "keskim\xE4\xE4r\xE4inen AHI",
-    ahi_nights: "AHI \xB7 \xF6it\xE4",
-    bin_tooltip: "{count} y\xF6t\xE4, AHI {least}\u2013{most}",
-    leak_below: "vuoto alle {value}",
-    leak_over: "yli {value} L/min"
+    ahi_nights: "ka. AHI \xB7 \xF6it\xE4",
+    range_ahi: "vaihteluv\xE4li",
+    nights_label: "\xF6it\xE4"
   },
   editor: {
     entity: "Laitteen anturi",
@@ -977,47 +1276,55 @@ var fi_default = {
     view_last_night: "Viime y\xF6",
     view_nights: "\xD6iden kehitys",
     view_room: "Uni ja huone",
-    nights_chart: "Kaavio",
-    nights_chart_bars: "Palkit",
-    nights_chart_charts: "Nelj\xE4 pient\xE4 kaaviota",
-    nights_chart_calendar: "Kalenteri",
-    metric: "N\xE4ytet\xE4\xE4n ensin",
+    layout: "Asettelu",
+    layout_full: "T\xE4ysi",
+    layout_line: "Rivi",
+    title: "Otsikko",
+    title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n n\xE4kym\xE4n nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan. Ilman otsikkoa ja kuvaketta koko otsikkorivi piilotetaan, jos siin\xE4 ei ole muuta tietoa.",
+    icon: "Kuvake",
+    night_arrows: "Nuolet aiempiin \xF6ihin",
+    metrics: "N\xE4ytett\xE4v\xE4t tiedot",
+    metrics_layout: "Tietojen esitys",
+    metrics_layout_chooser: "Yksi kerrallaan",
+    metrics_layout_charts: "Kaikki pienin\xE4 kaavioina",
+    metric: "Aluksi n\xE4ytett\xE4v\xE4 tieto",
     metric_ahi: "AHI",
     metric_usage: "K\xE4ytt\xF6",
     metric_leak: "Vuoto",
     metric_score: "Pisteet",
-    room_line: "Viiva palkkien p\xE4\xE4ll\xE4",
+    shown_as: "{name}, esitystapa",
+    shown_as_bars: "Pylv\xE4\xE4t",
+    shown_as_calendar: "Kalenteri",
+    room_line: "Viiva pylv\xE4iden p\xE4\xE4ll\xE4",
     room_line_none: "Ei mit\xE4\xE4n",
     room_line_temperature: "L\xE4mp\xF6tila",
     room_line_humidity: "Kosteus",
     room_chart: "Kaavio",
     room_chart_bins: "Keskiarvot ryhmitt\xE4in",
     room_chart_scatter: "Jokainen y\xF6 pisteen\xE4",
-    room: "N\xE4ytet\xE4\xE4n ensin",
+    rooms: "N\xE4ytett\xE4v\xE4t tiedot",
+    room: "Aluksi n\xE4ytett\xE4v\xE4 tieto",
     room_temperature: "L\xE4mp\xF6tila",
     room_humidity: "Kosteus",
-    days: "P\xE4ivi\xE4 taaksep\xE4in",
+    days: "Kaavion pituus",
+    calendar_days: "Kalenterin pituus",
     days_unit: "pv",
+    list_rows: "Listan suurin korkeus rivein\xE4",
+    list_rows_calendar: "Kalenterin korkeus rivein\xE4",
+    list_rows_helper: "Riveill\xE4 tarkoitetaan osiot-n\xE4kym\xE4n rivej\xE4. T\xE4t\xE4 pidempi sis\xE4lt\xF6 vierii.",
     limits: "V\xE4rien rajat",
     ahi_limit: "AHI on hyv\xE4 alle",
     leak_limit: "Vuoto on hyv\xE4 alle (L/min)",
     usage_hours: "K\xE4ytt\xF6 on hyv\xE4 v\xE4hint\xE4\xE4n (h)",
-    scroll_indicator: "Vieritys",
-    scroll_indicator_helper: "N\xE4kyy, kun kortin korkeus on rajattu eik\xE4 koko sis\xE4lt\xF6 mahdu siihen",
-    scroll_indicator_both: "H\xE4ivytetty reuna ja vierityspalkki",
-    scroll_indicator_fade: "H\xE4ivytetty reuna",
-    scroll_indicator_scrollbar: "Vierityspalkki",
-    row_step: "Korkeuden py\xF6ristys",
-    row_step_helper: "Automaattisilla riveill\xE4 kortti py\xF6rist\xE4\xE4 korkeutensa kokonaisiin tai puoliin riveihin",
-    row_step_full: "Kokonaiset rivit",
-    row_step_half: "Puolikkaat rivit"
+    interactions: "Toiminnot",
+    tap_action: "Napautus",
+    hold_action: "Pitk\xE4 painallus",
+    double_tap_action: "Kaksoisnapautus"
   },
   error: {
+    removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
     invalid_configuration: "Valitse ResMed myAir -laitteen anturi",
-    invalid_option: "Asetuksella on arvo, jota kortti ei tunne",
-    invalid_height: "Korkeus on auto, fixed tai max, ja korkeudet pikselein\xE4",
-    invalid_row_step: "Rivien py\xF6ristys on full tai half",
-    invalid_scroll_indicator: "Vieritys on both, fade tai scrollbar",
+    invalid_option: "Tuntematon arvo asetuksessa {options}",
     entity_not_found: "Anturia {entity} ei l\xF6ydy",
     not_supported: "{entity} ei ole ResMed myAir -laitteen anturi",
     fetch_failed: "\xD6iden haku ep\xE4onnistui. Uusi yritys minuutin kuluttua."
@@ -1058,37 +1365,200 @@ function browserLanguage() {
   return document.documentElement.lang || navigator.language || "en";
 }
 
-// src/fade.ts
-var SCROLL_INDICATORS = ["both", "fade", "scrollbar"];
-function validScrollIndicator(config) {
-  return config.scroll_indicator === void 0 || config.scroll_indicator === null || SCROLL_INDICATORS.includes(config.scroll_indicator);
+// src/editor.ts
+var DEFAULTS = {
+  view: "last_night",
+  layout: "full",
+  night_arrows: false,
+  metrics_layout: "chooser",
+  room_chart: "bins",
+  room_line: "temperature",
+  days: DEFAULT_DAYS,
+  calendar_days: DEFAULT_CALENDAR_DAYS,
+  ...DEFAULT_LIMITS
+};
+var SHOWN_AS = "shown_as_";
+function cardEntities(hass) {
+  return Object.values(hass.entities ?? {}).filter(
+    (entry) => entry?.platform === "resmed_myair_sleep" && entry.entity_id.startsWith("sensor.") && hass.states[entry.entity_id]
+  ).sort((a3, b3) => Number(b3?.translation_key === "ahi") - Number(a3?.translation_key === "ahi")).map((entry) => entry?.entity_id ?? "");
 }
-function scrollIndicator(config, fallback) {
-  return config.scroll_indicator ?? fallback;
+function formData(config) {
+  const metrics = metricsOf(config);
+  const rooms = roomsOf(config);
+  return {
+    ...DEFAULTS,
+    ...config,
+    metrics,
+    rooms,
+    metric: config.metric && metrics.includes(config.metric) ? config.metric : metrics[0],
+    room: config.room && rooms.includes(config.room) ? config.room : rooms[0],
+    ...Object.fromEntries(METRICS.map((metric) => [`${SHOWN_AS}${metric}`, config.calendars?.includes(metric) ? "calendar" : "bars"]))
+  };
 }
-function scrollIndicatorSchema(text) {
-  return [
-    {
-      name: "scroll_indicator",
-      selector: {
-        select: {
-          mode: "dropdown",
-          options: SCROLL_INDICATORS.map((value) => ({ value, label: text(`editor.scroll_indicator_${value}`) }))
-        }
-      }
+function configFromForm(data, before) {
+  const config = Object.fromEntries(Object.entries(data).filter(([key]) => !key.startsWith(SHOWN_AS)));
+  const ticked = (key, all, shown) => {
+    const picked = all.filter((item) => config[key]?.includes(item));
+    const kept = picked.length ? picked : shown;
+    if (kept.length === all.length) {
+      delete config[key];
+    } else {
+      config[key] = kept;
     }
+    return kept;
+  };
+  const metrics = ticked("metrics", METRICS, metricsOf(before));
+  const rooms = ticked("rooms", ROOMS, roomsOf(before));
+  if (config.metric === metrics[0] || !metrics.includes(config.metric)) {
+    delete config.metric;
+  }
+  if (config.room === rooms[0] || !rooms.includes(config.room)) {
+    delete config.room;
+  }
+  const calendars = METRICS.filter((metric) => data[`${SHOWN_AS}${metric}`] === "calendar");
+  if (calendars.length) {
+    config.calendars = calendars;
+  } else {
+    delete config.calendars;
+  }
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    if (config[key] === value) {
+      delete config[key];
+    }
+  }
+  for (const [key, value] of Object.entries(config)) {
+    if (value === void 0 || value === null || value === "") {
+      delete config[key];
+    }
+  }
+  return config;
+}
+function ticks(name, values, label) {
+  return {
+    name,
+    selector: { select: { multiple: true, mode: "list", options: values.map((value) => ({ value, label: label(value) })) } }
+  };
+}
+function viewSchema(config, text) {
+  const days = (name) => ({
+    name,
+    selector: { number: { min: 7, max: 3650, mode: "box", unit_of_measurement: text("editor.days_unit") } }
+  });
+  if (config.view === "nights") {
+    const metrics = metricsOf(config);
+    const several = metrics.length > 1;
+    const charts = asCharts(config);
+    return [
+      ticks("metrics", METRICS, (metric) => text(`metric.${metric}`)),
+      ...several ? [dropdown("metrics_layout", METRICS_LAYOUTS, text)] : [],
+      ...several && !charts ? [dropdown("metric", metrics, text)] : [],
+      ...charts ? [] : metrics.map((metric) => ({
+        name: `${SHOWN_AS}${metric}`,
+        required: true,
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: ["bars", "calendar"].map((value) => ({ value, label: text(`editor.shown_as_${value}`) }))
+          }
+        }
+      })),
+      ...hasBars(config) ? [dropdown("room_line", LINES, text)] : [],
+      ...charts || hasBars(config) ? [days("days")] : [],
+      ...hasCalendar(config) ? [days("calendar_days")] : []
+    ];
+  }
+  if (config.view === "room") {
+    return [
+      dropdown("room_chart", ROOM_CHARTS, text),
+      ticks("rooms", ROOMS, (room) => text(`room.${room}`)),
+      ...roomsOf(config).length > 1 ? [dropdown("room", ROOMS, text)] : [],
+      days("days")
+    ];
+  }
+  return isLine(config) ? [] : [{ name: "night_arrows", selector: { boolean: {} } }];
+}
+function schema(config, text) {
+  const number = (name, step) => ({ name, selector: { number: { min: step, step, mode: "box" } } });
+  const lastNight = (config.view ?? "last_night") === "last_night";
+  const list = hasCalendar(config) || config.view === "room" && config.room_chart !== "scatter";
+  return [
+    dropdown("view", VIEWS, text),
+    ...lastNight ? [layoutField(LAYOUTS, text)] : [],
+    { name: "title", selector: { text: {} } },
+    // The line's disc holds the score.
+    ...isLine(config) ? [] : [{ name: "icon", selector: { icon: {} } }],
+    { name: "entity", required: true, selector: { entity: { filter: [{ integration: "resmed_myair_sleep" }] } } },
+    ...viewSchema(config, text),
+    ...list ? listRowsField(heightStyle(config, "grid") !== "") : [],
+    {
+      name: "limits",
+      type: "expandable",
+      flatten: true,
+      schema: [number("ahi_limit", 0.5), number("leak_limit", 1), number("usage_hours", 0.5)]
+    },
+    ...lastNight ? [interactionsSection()] : []
   ];
 }
-function scrollIndicatorData(config, fallback) {
-  return { ...config, scroll_indicator: scrollIndicator(config, fallback) };
-}
-function tidyScrollIndicator(config, fallback) {
-  const tidied = { ...config };
-  if (scrollIndicator(tidied, fallback) === fallback) {
-    delete tidied.scroll_indicator;
+var ResmedMyairSleepCardEditor = class extends i4 {
+  constructor() {
+    super(...arguments);
+    this.config = { type: "custom:resmed-myair-sleep-card", entity: "" };
+    this.typing = new Typing(this, () => this.send());
   }
-  return tidied;
+  setConfig(config) {
+    this.config = { ...config };
+  }
+  render() {
+    if (!this.hass) {
+      return A;
+    }
+    const text = (key) => this.text(key);
+    return b2`
+            <ha-form
+                .hass=${this.hass}
+                .data=${formData(this.config)}
+                .schema=${schema(this.config, text)}
+                .computeLabel=${(entry) => this.label(entry.name)}
+                .computeHelper=${(entry) => helperOf(text, entry.name)}
+                @value-changed=${this.valueChanged}
+            ></ha-form>
+        `;
+  }
+  label(name) {
+    if (name.startsWith(SHOWN_AS)) {
+      return this.text("editor.shown_as").replace("{name}", this.text(`metric.${name.slice(SHOWN_AS.length)}`));
+    }
+    return this.text(name === "list_rows" && hasCalendar(this.config) ? "editor.list_rows_calendar" : `editor.${name}`);
+  }
+  valueChanged(event) {
+    event.stopPropagation();
+    const config = configFromForm(event.detail.value, this.config);
+    const typed = typedOnly(config, this.config, ["title", "days", "calendar_days"]);
+    this.config = config;
+    this.typing.changed(typed);
+  }
+  send() {
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this.config }, bubbles: true, composed: true }));
+  }
+  text(key) {
+    return translate(this.language(), key);
+  }
+  language() {
+    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
+  }
+};
+__decorateClass([
+  n4({ attribute: false })
+], ResmedMyairSleepCardEditor.prototype, "hass", 2);
+__decorateClass([
+  r5()
+], ResmedMyairSleepCardEditor.prototype, "config", 2);
+if (!customElements.get("resmed-myair-sleep-card-editor")) {
+  customElements.define("resmed-myair-sleep-card-editor", ResmedMyairSleepCardEditor);
 }
+
+// src/fade.ts
 var fadeStyles = i`
     .fades {
         --fade-length: min(24px, 25%);
@@ -1096,27 +1566,46 @@ var fadeStyles = i`
     }
 
     .fade-top {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
-        );
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px))
+            ),
+            linear-gradient(#000, #000);
     }
 
     .fade-bottom {
-        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px));
+        mask-image: linear-gradient(to top, transparent, #000 var(--fade-length, 24px)), linear-gradient(#000, #000);
     }
 
     .fade-top.fade-bottom {
-        mask-image: linear-gradient(
-            to bottom,
-            #000 var(--fade-top-offset, 0px),
-            transparent var(--fade-top-offset, 0px),
-            #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
-            #000 calc(100% - var(--fade-length, 24px)),
-            transparent
-        );
+        mask-image:
+            linear-gradient(
+                to bottom,
+                #000 var(--fade-top-offset, 0px),
+                transparent var(--fade-top-offset, 0px),
+                #000 calc(var(--fade-top-offset, 0px) + var(--fade-length, 24px)),
+                #000 calc(100% - var(--fade-length, 24px)),
+                transparent
+            ),
+            linear-gradient(#000, #000);
+    }
+
+    /*
+     * The fade stops short of the part's own scrollbar, which a second layer keeps whole. --look-bar is what the bar
+     * takes, from look.ts, and nothing in a card without it.
+     */
+    .fade-top,
+    .fade-bottom {
+        mask-size:
+            calc(100% - var(--look-bar, 0px)) 100%,
+            var(--look-bar, 0px) 100%;
+        mask-position:
+            0 0,
+            100% 0;
+        mask-repeat: no-repeat;
     }
 
     /* Over the card's own scrollbar style, whatever its selector. */
@@ -1198,240 +1687,1102 @@ var ScrollFade = class {
   }
 };
 
-// src/height.ts
-var HEIGHT_MODES = ["auto", "fixed", "max"];
-var pixels = (value) => value == null || typeof value === "number" && Number.isFinite(value) && value > 0;
-function validHeight(config) {
-  return (config.height_mode == null || HEIGHT_MODES.includes(config.height_mode)) && pixels(config.height) && pixels(config.max_height);
-}
-function heightMode(config) {
-  return config.height_mode ?? (config.height ? "fixed" : config.max_height ? "max" : "auto");
-}
-var ROW_HEIGHT = 56;
-var ROW_GAP = 8;
-function heightStyle(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout === "grid" && typeof rows === "number") {
-    return "height: 100%";
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return `height: ${Math.max(config.height, minimum)}px`;
-  }
-  return mode === "max" && config.max_height ? `max-height: ${Math.max(config.max_height, minimum)}px` : "";
-}
-function gridMinRows(minimum) {
-  return Math.max(1, Math.ceil((minimum + ROW_GAP) / (ROW_HEIGHT + ROW_GAP)));
-}
-function heightCardSize(config, content, minimum = 0) {
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return Math.max(1, Math.round(Math.max(config.height, minimum) / 50));
-  }
-  return mode === "max" && config.max_height ? Math.max(1, Math.min(content, Math.round(Math.max(config.max_height, minimum) / 50))) : content;
-}
-
-// src/rows.ts
-var ROW_STEPS = ["full", "half"];
-var ROW_PX = 64;
-var ROW_GAP_PX = 8;
-function validRowStep(config) {
-  return config.row_step === void 0 || config.row_step === null || ROW_STEPS.includes(config.row_step);
-}
-var step = (config) => config.row_step === "half" ? ROW_PX / 2 : ROW_PX;
-var SLACK_PX = 0.01;
-function drawnScale(card) {
-  const layout = Number.parseFloat(getComputedStyle(card).width) || 0;
-  const drawn = card.getBoundingClientRect().width;
-  return layout > 0 && drawn > 0 ? drawn / layout : 1;
-}
-function filledHeight(content, config, limit = Infinity) {
-  return Math.min(Math.max(1, Math.ceil((content - SLACK_PX + ROW_GAP_PX) / step(config))) * step(config) - ROW_GAP_PX, limit);
-}
-function spareRoom(filled, content) {
-  return Math.max(0, Math.floor(filled - content + SLACK_PX));
-}
-function heldSpare(held, content) {
-  const spare = spareRoom(held, content);
-  return spare < ROW_PX ? spare : 0;
-}
-function fillLimit(config, layout, minimum = 0) {
-  const rows = config.grid_options ? config.grid_options.rows : config.layout_options?.grid_rows;
-  if (layout !== "grid" || typeof rows === "number") {
-    return 0;
-  }
-  const mode = heightMode(config);
-  if (mode === "fixed" && config.height) {
-    return 0;
-  }
-  if (mode !== "max" || !config.max_height) {
-    return Infinity;
-  }
-  const down = Math.floor((config.max_height + ROW_GAP_PX) / step(config)) * step(config) - ROW_GAP_PX;
-  return Math.max(down, filledHeight(minimum, config));
-}
-function filledStyle(config, layout, minimum, filled) {
-  const limit = fillLimit(config, layout, minimum);
-  if (!limit) {
-    return heightStyle(config, layout, minimum);
-  }
-  return [limit < Infinity && `max-height: ${limit}px`, filled && `min-height: ${filled}px`].filter(Boolean).join("; ");
-}
-function rowStepSchema(config, text) {
-  if (heightMode(config) === "fixed" && config.height) {
-    return [];
-  }
-  return [
-    {
-      name: "row_step",
-      selector: {
-        select: { mode: "dropdown", options: ROW_STEPS.map((value) => ({ value, label: text(`editor.row_step_${value}`) })) }
-      }
+// src/look.ts
+var lookHeader = /* @__PURE__ */ (() => i`
+    .look-header {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        min-width: 0;
     }
-  ];
-}
-function rowStepData(config) {
-  return { ...config, row_step: config.row_step ?? "full" };
-}
-function tidyRowStep(config) {
-  const tidied = { ...config };
-  if (tidied.row_step !== "half" || heightMode(tidied) === "fixed" && tidied.height) {
-    delete tidied.row_step;
-  }
-  return tidied;
-}
 
-// src/editor.ts
-var DEFAULTS = {
-  view: "last_night",
-  nights_chart: "bars",
-  room_chart: "bins",
-  metric: "ahi",
-  room_line: "temperature",
-  room: "temperature",
-  days: 90,
-  ...DEFAULT_LIMITS
-};
-function cardEntities(hass) {
-  return Object.values(hass.entities ?? {}).filter(
-    (entry) => entry?.platform === "resmed_myair_sleep" && entry.entity_id.startsWith("sensor.") && hass.states[entry.entity_id]
-  ).sort((a3, b3) => Number(b3?.translation_key === "ahi") - Number(a3?.translation_key === "ahi")).map((entry) => entry?.entity_id ?? "");
+    .look-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 20px;
+        line-height: 24px;
+        font-weight: 400;
+        color: var(--primary-text-color);
+    }
+
+    /* Flex boxes without a line height: an inline icon's line box sits it below the disc's centre. */
+    .look-disc {
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        line-height: 0;
+        width: 32px;
+        height: 32px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--look-state, var(--secondary-text-color)) 16%, transparent);
+        color: var(--look-state, var(--state-icon-color, var(--secondary-text-color)));
+        --mdc-icon-size: 20px;
+    }
+
+    .look-disc ha-icon {
+        display: flex;
+    }
+
+    /* The title's 24 px line ends 4 px above the row's end, so this line starts 2 px under it. */
+    .look-sub {
+        flex: none;
+        min-width: 0;
+        margin-top: -2px;
+        font-size: 12px;
+        line-height: 16px;
+        color: var(--secondary-text-color);
+    }
+
+    /* Indented to the title: the disc and the gap. */
+    .look-header:has(.look-disc) + .look-sub {
+        padding-inline-start: 40px;
+    }
+`)();
+var lookScroll = /* @__PURE__ */ (() => i`
+    .look-scroll {
+        overflow-y: auto;
+        scrollbar-gutter: stable;
+        scrollbar-color: auto;
+        --look-before-bar: max(6px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        margin-inline-end: calc(-1 * (var(--look-before-bar) + var(--look-bar, 0px)));
+        padding-inline-end: var(--look-before-bar);
+    }
+
+    .look-scroll::-webkit-scrollbar {
+        width: 4px;
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb {
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--secondary-text-color) 45%, transparent);
+    }
+
+    .look-scroll::-webkit-scrollbar-thumb:hover {
+        background: var(--secondary-text-color);
+    }
+
+    /* While a fold slides, set by the card on an ancestor, the thumb would change size on every frame. */
+    .look-sliding .look-scroll::-webkit-scrollbar-thumb {
+        background: transparent;
+    }
+
+    @supports not selector(::-webkit-scrollbar) {
+        .look-scroll {
+            scrollbar-width: thin;
+            scrollbar-color: color-mix(in srgb, var(--secondary-text-color) 45%, transparent) transparent;
+        }
+    }
+`)();
+function markBar(host, scroller) {
+  host.style.setProperty("--look-bar", `${scroller ? scroller.offsetWidth - scroller.clientWidth : 0}px`);
 }
-function select(name, values, text) {
-  return {
-    name,
-    selector: { select: { mode: "dropdown", options: values.map((value) => ({ value, label: text(`editor.${name}_${value}`) })) } }
+var lookPills = /* @__PURE__ */ (() => i`
+    .look-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .look-pill {
+        font: inherit;
+        font-size: 12px;
+        line-height: 18px;
+        border: 1px solid var(--divider-color);
+        background: none;
+        color: var(--primary-text-color);
+        border-radius: 999px;
+        padding: 3px 10px;
+        white-space: nowrap;
+        cursor: pointer;
+    }
+
+    .look-pill.on {
+        border-color: var(--primary-color);
+        color: var(--primary-color);
+        background: color-mix(in srgb, var(--primary-color) 12%, transparent);
+    }
+
+    .look-pill:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: 1px;
+    }
+
+    @media (hover: hover) {
+        .look-pill:not(.on):hover {
+            border-color: var(--secondary-text-color);
+        }
+    }
+`)();
+var lookLine = /* @__PURE__ */ (() => i`
+    .look-line {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 10px;
+        box-sizing: border-box;
+        height: 56px;
+        padding: 12px;
+    }
+
+    /* A line inside a card of 56 px, rather than the card itself, has what the card's border leaves, or it runs past the
+       card's inside and its content sits below the middle. */
+    .look-line.look-line-inset {
+        height: calc(56px - 2 * var(--ha-card-border-width, 1px));
+    }
+
+    .look-line-main {
+        flex: 0 1 auto;
+        min-width: 0;
+        font-size: 16px;
+        line-height: 24px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Its basis is 0, so the main text has the first claim on the room. The words and the icons lie in one cell, the
+       hidden one keeping its width, so each can be measured whichever is shown. */
+    .look-line-rest {
+        flex: 1 1 0;
+        min-width: 0;
+        display: grid;
+        justify-items: end;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--secondary-text-color);
+    }
+
+    .look-rest-long,
+    .look-rest-short {
+        grid-area: 1 / 1;
+        max-width: 100%;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .look-rest-short {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-long,
+    .look-fit-none .look-rest-long {
+        visibility: hidden;
+    }
+
+    .look-fit-icons .look-rest-short {
+        visibility: visible;
+    }
+
+    .look-rest-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-item ha-icon {
+        display: flex;
+    }
+
+    /* A part that is only an icon, in the words before the rest. */
+    .look-rest-icon {
+        display: inline-flex;
+        vertical-align: -3px;
+        margin-inline-end: 6px;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-rest-short .look-rest-icon {
+        margin-inline-end: 0;
+    }
+
+    /* Hidden but still laid out, out of the flow at the row's end, so measureLine() can read the room it needs. */
+    .look-line-iconic .look-line-label {
+        position: absolute;
+        inset-inline-end: 0;
+        visibility: hidden;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+`)();
+function lineRest(parts, fit) {
+  const icon = (part) => {
+    const title = part.title ?? part.long ?? "";
+    return b2`<ha-icon
+            class="look-rest-icon ${part.tone ?? ""}"
+            icon=${part.icon ?? ""}
+            title=${title}
+            aria-label=${title}
+        ></ha-icon>`;
   };
+  const worded = parts.filter((part) => part.long);
+  return b2`<span class="look-line-rest">
+        <span class="look-rest-long" aria-hidden=${fit.rest === "words" ? "false" : "true"}
+            >${parts.filter((part) => !part.long && part.icon).map(icon)}${worded.map(
+    (part, index) => b2`${index ? " \xB7 " : ""}<span class=${part.tone ?? ""} title=${part.title ?? A}>${part.long}</span>`
+  )}</span
+        >
+        <span class="look-rest-short" aria-hidden=${fit.rest === "icons" ? "false" : "true"}>
+            ${parts.filter((part) => part.icon && !part.minor).map(
+    (part) => part.long || part.short !== void 0 ? b2`<span
+                              class="look-rest-item ${part.tone ?? ""}"
+                              title=${part.title ?? part.long ?? ""}
+                              aria-label=${part.title ?? part.long ?? ""}
+                              ><ha-icon icon=${part.icon}></ha-icon>${part.short ?? A}</span
+                          >` : icon(part)
+  )}
+        </span>
+    </span>`;
 }
-function schema(config, text) {
-  const view = config.view ?? DEFAULTS.view;
-  const chart = config.nights_chart ?? DEFAULTS.nights_chart;
-  const days = { name: "days", selector: { number: { min: 7, max: 3650, mode: "box", unit_of_measurement: text("editor.days_unit") } } };
-  const viewParts = view === "nights" ? [
-    select("nights_chart", ["bars", "charts", "calendar"], text),
-    ...chart === "charts" ? [] : [select("metric", ["ahi", "usage", "leak", "score"], text)],
-    ...chart === "bars" ? [select("room_line", ["none", "temperature", "humidity"], text)] : [],
-    days
-  ] : view === "room" ? [select("room_chart", ["bins", "scatter"], text), select("room", ["temperature", "humidity"], text), days] : [];
-  const number = (name, step2) => ({ name, selector: { number: { min: step2, step: step2, mode: "box" } } });
-  return [
-    { name: "entity", required: true, selector: { entity: { filter: [{ integration: "resmed_myair_sleep" }] } } },
-    select("view", ["last_night", "nights", "room"], text),
-    ...viewParts,
-    {
-      name: "limits",
-      type: "expandable",
-      flatten: true,
-      schema: [number("ahi_limit", 0.5), number("leak_limit", 1), number("usage_hours", 0.5)]
-    },
-    ...scrollIndicatorSchema(text),
-    ...rowStepSchema(config, text)
-  ];
-}
-var ResmedMyairSleepCardEditor = class extends i4 {
-  constructor() {
-    super(...arguments);
-    this.config = { type: "custom:resmed-myair-sleep-card", entity: "" };
-  }
-  setConfig(config) {
-    this.config = { ...config };
-  }
-  render() {
-    if (!this.hass) {
-      return A;
+var SLACK_PX = 0.01;
+var LABEL_ROOM_PX = 24;
+function measureLine(root, drawn) {
+  const cut = (part) => !!part && part.scrollWidth > part.clientWidth + SLACK_PX;
+  const empty = (part) => !part || !part.textContent?.trim() && !part.childElementCount;
+  const main = root.querySelector(".look-line-main");
+  const text = root.querySelector(".look-line-label");
+  let label = true;
+  if (text && main) {
+    if (drawn.label) {
+      label = !cut(main);
+    } else {
+      const free = root.querySelector(".look-line-rest")?.clientWidth ?? 0;
+      label = !cut(main) && free >= text.offsetWidth + LABEL_ROOM_PX;
     }
-    return b2`
-            <ha-form
-                .hass=${this.hass}
-                .data=${{ ...DEFAULTS, ...scrollIndicatorData(rowStepData(this.config), DEFAULT_SCROLL_INDICATOR) }}
-                .schema=${schema(this.config, (key) => this.text(key))}
-                .computeLabel=${(entry) => this.text(`editor.${entry.name}`)}
-                .computeHelper=${(entry) => this.helper(entry.name)}
-                @value-changed=${this.valueChanged}
-            ></ha-form>
-        `;
   }
-  valueChanged(event) {
-    const config = tidyScrollIndicator(tidyRowStep({ ...event.detail.value }), DEFAULT_SCROLL_INDICATOR);
-    for (const [key, value] of Object.entries(DEFAULTS)) {
-      if (config[key] === value || config[key] == null) {
-        delete config[key];
-      }
-    }
-    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
-  }
-  text(key) {
-    return translate(this.language(), key);
-  }
-  helper(name) {
-    const key = `editor.${name}_helper`;
-    const helper = translate(this.language(), key);
-    return helper === key ? void 0 : helper;
-  }
-  language() {
-    return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
-  }
-};
-__decorateClass([
-  n4({ attribute: false })
-], ResmedMyairSleepCardEditor.prototype, "hass", 2);
-__decorateClass([
-  r5()
-], ResmedMyairSleepCardEditor.prototype, "config", 2);
-if (!customElements.get("resmed-myair-sleep-card-editor")) {
-  customElements.define("resmed-myair-sleep-card-editor", ResmedMyairSleepCardEditor);
+  const long = root.querySelector(".look-rest-long");
+  const short = root.querySelector(".look-rest-short");
+  const rest = empty(long) || !cut(long) ? "words" : !empty(short) && !cut(short) ? "icons" : "none";
+  return { rest, label };
 }
+var lookPlot = /* @__PURE__ */ (() => i`
+    .look-plot {
+        position: relative;
+        box-sizing: border-box;
+        overflow: hidden;
+        border: 1px solid var(--plot-border, color-mix(in srgb, var(--secondary-text-color) 22%, transparent));
+        border-radius: var(--plot-radius, 7px);
+        background: var(--plot-ground, color-mix(in srgb, var(--secondary-text-color) 6%, transparent));
+    }
+
+    .look-plate {
+        position: absolute;
+        padding: 0 3px;
+        border-radius: 3px;
+        font-size: 10.5px;
+        line-height: 15px;
+        white-space: nowrap;
+        color: var(--secondary-text-color);
+        background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent);
+        pointer-events: none;
+    }
+
+    .look-plate.look-legend {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 5px;
+        font-size: 11px;
+        line-height: 18px;
+    }
+
+    .look-axis-in {
+        position: absolute;
+        inset: auto 3px 3px;
+        height: 15px;
+        pointer-events: none;
+    }
+
+    .look-axis-in > .look-plate {
+        bottom: 0;
+        transform: translateX(-50%);
+    }
+
+    .look-axis-in > .look-plate:first-child {
+        transform: none;
+    }
+
+    .look-axis-in > .look-plate:last-child {
+        transform: translateX(-100%);
+    }
+`)();
+var lookTip = /* @__PURE__ */ (() => i`
+    .look-tip {
+        position: absolute;
+        z-index: 2;
+        box-sizing: border-box;
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        white-space: nowrap;
+        pointer-events: none;
+    }
+
+    .look-tip[hidden] {
+        display: none;
+    }
+`)();
+var DIALOG_MIN_PX = 320;
+var DIALOG_EDGE_PX = 8;
+var lookDialog = /* @__PURE__ */ (() => i`
+    .look-dialog {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        flex-direction: column;
+        max-height: min(70vh, 480px);
+        border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
+        border-radius: var(--ha-card-border-radius, 12px);
+        background:
+            linear-gradient(
+                var(--ha-card-background, var(--card-background-color, #fff)),
+                var(--ha-card-background, var(--card-background-color, #fff))
+            ),
+            var(--primary-background-color, #fff);
+        color: var(--primary-text-color);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+        animation: look-dialog-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    .look-dialog[open] {
+        display: flex;
+    }
+
+    .look-dialog::backdrop {
+        background: rgba(0, 0, 0, 0.2);
+    }
+
+    @keyframes look-dialog-in {
+        from {
+            opacity: 0;
+            transform: scale(0.97);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .look-dialog {
+            animation: none;
+        }
+    }
+`)();
+function placeDialog(dialog, line) {
+  const box = line.getBoundingClientRect();
+  const width = Math.min(Math.max(box.width, DIALOG_MIN_PX), window.innerWidth - 2 * DIALOG_EDGE_PX);
+  dialog.style.width = `${width}px`;
+  dialog.style.left = `${Math.min(Math.max(box.left, DIALOG_EDGE_PX), window.innerWidth - width - DIALOG_EDGE_PX)}px`;
+  const height = dialog.offsetHeight;
+  const top = box.top + height <= window.innerHeight - DIALOG_EDGE_PX ? box.top : box.bottom - height;
+  dialog.style.top = `${Math.max(top, DIALOG_EDGE_PX)}px`;
+}
+
+// src/styles.ts
+var cardStyles = [
+  lookHeader,
+  lookScroll,
+  lookPills,
+  lookLine,
+  lookPlot,
+  lookTip,
+  lookDialog,
+  fadeStyles,
+  i`
+        :host {
+            display: block;
+            --sleep-good: var(--sleep-good-color, var(--success-color, #43a047));
+            --sleep-high: var(--sleep-high-color, var(--warning-color, #ffa600));
+            --sleep-bad: var(--sleep-bad-color, var(--error-color, #db4437));
+            --sleep-session: var(--sleep-score-color, var(--primary-color, #03a9f4));
+            --sleep-temperature: var(--sleep-temperature-color, #9c6ade);
+            --sleep-humidity: var(--sleep-humidity-color, var(--info-color, #039be5));
+            --plot-border: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
+            --plot-ground: color-mix(in srgb, var(--secondary-text-color) 6%, transparent);
+            --plot-grid: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+            --sleep-track: color-mix(in srgb, var(--secondary-text-color) 14%, transparent);
+            --sleep-slide: 0.6s ease-out;
+        }
+        ha-card {
+            display: flex;
+            flex-direction: column;
+            gap: ${PART_GAP}px;
+            box-sizing: border-box;
+            position: relative;
+            padding: 16px;
+            overflow: hidden;
+            transition: none;
+        }
+        ha-card.narrow {
+            padding: 12px;
+        }
+        ha-card.narrow > * {
+            --look-pad: 12px;
+        }
+        ha-card.line {
+            padding: 0;
+            gap: 0;
+        }
+        ha-card > * {
+            flex: none;
+        }
+        .message {
+            font-size: 13px;
+            color: var(--secondary-text-color);
+        }
+        ha-card.line > .message {
+            padding: 16px 12px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .muted {
+            color: var(--secondary-text-color);
+        }
+        .tap {
+            cursor: pointer;
+        }
+        .tap:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: 1px;
+        }
+
+        /* The header's right: the night's date, between arrows when asked for, or a small text. */
+        .aside {
+            flex: none;
+            font-size: 12px;
+            color: var(--secondary-text-color);
+            white-space: nowrap;
+        }
+        .date {
+            flex: none;
+            font-size: 13px;
+            color: var(--secondary-text-color);
+            white-space: nowrap;
+        }
+        .date.chosen {
+            color: var(--primary-color);
+        }
+        .stepper {
+            flex: none;
+            display: flex;
+            align-items: center;
+            margin-inline-end: -6px;
+        }
+        /* Centred on its capitals rather than its line box, so it is level with the chevrons. */
+        .stepper .date {
+            min-width: 64px;
+            text-align: center;
+            text-box: trim-both cap alphabetic;
+        }
+        .arrow {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            border: none;
+            border-radius: 50%;
+            background: none;
+            color: var(--secondary-text-color);
+            cursor: pointer;
+            --mdc-icon-size: 20px;
+        }
+        .arrow:disabled {
+            opacity: 0.3;
+            cursor: default;
+        }
+
+        /* The control that chooses what the whole card shows. */
+        .segments {
+            display: flex;
+            height: 28px;
+            box-sizing: border-box;
+            border: 1px solid var(--divider-color);
+            border-radius: 14px;
+            overflow: hidden;
+        }
+        .segment {
+            flex: 1 1 0;
+            min-width: 0;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 0 4px;
+            border: none;
+            background: none;
+            font: inherit;
+            font-size: 12px;
+            line-height: 16px;
+            white-space: nowrap;
+            color: var(--secondary-text-color);
+            cursor: pointer;
+            --mdc-icon-size: 16px;
+        }
+        .segment ha-icon {
+            display: flex;
+        }
+        .segment.on {
+            color: var(--primary-color);
+            font-weight: 500;
+            background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+        }
+        /* Out of the flow, but still laid out, so its width can be measured. */
+        .segments.icons .segment-name {
+            position: absolute;
+            visibility: hidden;
+        }
+        .arrow:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: 1px;
+        }
+        /* Inside the control, which clips. An outer ring would lose its sides. */
+        .segment:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: -2px;
+            border-radius: 14px;
+        }
+
+        /* Last night: the score's ring beside the night, whose track is level with the ring's centre. */
+        .night {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+        }
+        .ring {
+            flex: none;
+            position: relative;
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+        }
+        .ring svg {
+            display: block;
+            transform: rotate(-90deg);
+        }
+        .ring circle {
+            fill: none;
+        }
+        .ring-track {
+            stroke: var(--sleep-track);
+        }
+        .ring-fill {
+            stroke-linecap: round;
+            transition:
+                stroke-dasharray var(--sleep-slide),
+                stroke var(--sleep-slide);
+        }
+        .ring > span {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            font-weight: 600;
+        }
+        .timeline {
+            flex: 1 1 auto;
+            min-width: 0;
+            margin-top: 9px;
+        }
+        .track {
+            position: relative;
+            height: 28px;
+            box-sizing: border-box;
+            border: 1px solid var(--plot-border);
+            border-radius: 7px;
+            background: var(--plot-ground);
+            overflow: hidden;
+        }
+        .track i {
+            position: absolute;
+            inset: 0 auto;
+            width: 1px;
+            background: var(--plot-grid);
+        }
+        .session {
+            position: absolute;
+            inset: 3px auto;
+            box-sizing: border-box;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 5px;
+            border: 1px solid var(--sleep-session);
+            border-radius: 4px;
+            background: color-mix(in srgb, var(--sleep-session) 35%, transparent);
+            overflow: hidden;
+        }
+        .session,
+        .session-beside,
+        .no-session {
+            font-size: 11px;
+            white-space: nowrap;
+        }
+        .session-beside,
+        .no-session {
+            position: absolute;
+            line-height: 26px;
+        }
+        .no-session {
+            inset: 0;
+            text-align: center;
+            color: var(--secondary-text-color);
+        }
+        .hours {
+            position: relative;
+            height: ${AXIS}px;
+            font-size: 10.5px;
+            line-height: ${AXIS}px;
+            color: var(--secondary-text-color);
+        }
+        .hours span {
+            position: absolute;
+            transform: translateX(-50%);
+        }
+        .hours span:first-child {
+            transform: none;
+        }
+        .hours span:last-child {
+            transform: translateX(-100%);
+        }
+        .tiles {
+            flex: 1 1 0;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            grid-auto-rows: minmax(0, 1fr);
+            gap: 8px;
+            container-type: inline-size;
+        }
+        /* The hours' line ends in 4 px of its own air, and a low card needs it. */
+        .tiles:not(.large) {
+            margin-top: -6px;
+        }
+        .tile {
+            min-width: 0;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 3px 7px;
+            border-radius: 12px;
+            background: var(--plot-ground);
+            white-space: nowrap;
+        }
+        .tile-head {
+            display: flex;
+            justify-content: space-between;
+            gap: 4px;
+            font-size: 12px;
+            line-height: 16px;
+            color: var(--secondary-text-color);
+        }
+        .tile-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .tile-head > span + span,
+        .tile-under {
+            font-size: 11px;
+        }
+        /* Smaller on a narrow card, where the longest usage and leak would run over the tile. */
+        .tile-value {
+            font-size: min(20px, 6.2cqi);
+            line-height: 24px;
+            font-weight: 500;
+        }
+        .tile-value small {
+            margin-inline-start: 2px;
+            font-size: 11px;
+            font-weight: 400;
+            color: var(--secondary-text-color);
+        }
+        .tile-under {
+            line-height: 14px;
+            color: var(--secondary-text-color);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .progress,
+        .meter {
+            display: block;
+            border-radius: 99px;
+            background: var(--sleep-track);
+            overflow: hidden;
+        }
+        .progress {
+            height: 4px;
+            margin: 3px 0 2px;
+        }
+        .progress i,
+        .meter i {
+            display: block;
+            height: 100%;
+            border-radius: 99px;
+            transition:
+                width var(--sleep-slide),
+                background-color var(--sleep-slide);
+        }
+
+        /* Last night in one row. */
+        .look-line.tap:focus-visible {
+            outline-offset: -2px;
+            border-radius: calc(var(--ha-card-border-radius, 12px) - 1px);
+        }
+        .look-disc.score {
+            color: var(--look-state);
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 32px;
+        }
+        .look-disc.wide {
+            font-size: 12px;
+        }
+        .look-disc.score small {
+            font-size: 10px;
+            font-weight: 500;
+            margin-inline-start: 1px;
+            color: var(--primary-text-color);
+        }
+        .look-rest-long .high,
+        .look-rest-item.high ha-icon {
+            color: var(--sleep-high);
+        }
+        .look-rest-long .bad,
+        .look-rest-item.bad ha-icon {
+            color: var(--sleep-bad);
+        }
+        .look-dialog {
+            padding: 0;
+            overflow: auto;
+        }
+        /* The whole card in the dialog draws no frame of its own, as the dialog is its card. Set on the card, not on the
+           dialog, whose own background reads the same variable. */
+        :host([in-dialog]) ha-card {
+            --ha-card-border-width: 0;
+            --ha-card-box-shadow: none;
+            --ha-card-background: transparent;
+        }
+
+        /* The charts. The chart takes what the other parts leave, and is drawn to fit. */
+        .chart {
+            flex: 1 1 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+        svg {
+            display: block;
+            overflow: visible;
+            font-family: inherit;
+        }
+        svg text {
+            font-size: 10.5px;
+            fill: var(--secondary-text-color);
+        }
+        svg .grid {
+            stroke: var(--plot-grid);
+        }
+        svg .goal {
+            stroke: var(--sleep-high);
+            stroke-width: 1.2;
+        }
+        svg .hover {
+            fill: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+        }
+        svg rect.hit {
+            fill: transparent;
+        }
+        svg .halo {
+            fill: none;
+            stroke: var(--card-background-color);
+            stroke-width: 6px;
+            stroke-linejoin: round;
+            stroke-opacity: 0.85;
+        }
+        svg .dot {
+            stroke: var(--card-background-color);
+            stroke-width: 1.2px;
+        }
+        /* A cut bar's two gaps, in the card's colour. */
+        svg .break {
+            fill: none;
+            stroke: var(--card-background-color);
+            stroke-width: 2.5px;
+        }
+        .dots {
+            position: absolute;
+            inset: 0;
+        }
+        .number {
+            left: 3px;
+            font-variant-numeric: tabular-nums;
+        }
+        .number.right {
+            left: auto;
+            right: 3px;
+        }
+        .number.goal-label {
+            color: var(--sleep-high);
+        }
+        .small-label {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12px;
+            line-height: ${SMALL_LABEL}px;
+            color: var(--secondary-text-color);
+        }
+        .look-plot + .small-label {
+            margin-top: ${SMALL_GAP}px;
+        }
+
+        /* A legend: what each colour means. In a plot it is the shared plate at its top right. */
+        .legend {
+            display: flex;
+            gap: 8px;
+            font-size: 11px;
+            line-height: 16px;
+            color: var(--secondary-text-color);
+            white-space: nowrap;
+        }
+        .legend.look-legend {
+            top: 3px;
+            right: 3px;
+            line-height: 18px;
+            pointer-events: auto;
+        }
+        .legend button {
+            all: unset;
+            cursor: pointer;
+        }
+        .legend button:focus-visible {
+            outline: 2px solid var(--primary-color);
+            outline-offset: 1px;
+            border-radius: 4px;
+        }
+        .legend button.off {
+            opacity: 0.45;
+            text-decoration: line-through;
+        }
+        .legend > [class]::before {
+            content: "";
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-inline-end: 4px;
+        }
+        .legend .good::before {
+            background: var(--sleep-good);
+        }
+        .legend .high::before {
+            background: var(--sleep-high);
+        }
+        .legend .bad::before {
+            background: var(--sleep-bad);
+        }
+        .legend .unused::before {
+            background: color-mix(in srgb, var(--sleep-bad) 25%, transparent);
+        }
+
+        /* The calendar. */
+        .months {
+            flex: 1 1 0;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+            align-content: start;
+            gap: 8px;
+        }
+        .month {
+            padding: 6px;
+            border-radius: 7px;
+            background: var(--plot-ground);
+        }
+        .month-name {
+            margin-bottom: 4px;
+            font-size: 12px;
+            line-height: 16px;
+            text-align: center;
+            color: var(--secondary-text-color);
+        }
+        .month .grid {
+            display: grid;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            gap: 2px;
+        }
+        .weekday {
+            font-size: 11px;
+            line-height: 16px;
+            text-align: center;
+            color: var(--secondary-text-color);
+        }
+        .day {
+            aspect-ratio: 1;
+            display: grid;
+            place-items: center;
+            border-radius: 4px;
+            font-size: 11px;
+        }
+        .day span {
+            text-box: trim-both cap alphabetic;
+        }
+        .day.good {
+            background: color-mix(in srgb, var(--sleep-good) 55%, transparent);
+        }
+        .day.high {
+            background: color-mix(in srgb, var(--sleep-high) 60%, transparent);
+        }
+        .day.bad {
+            background: color-mix(in srgb, var(--sleep-bad) 65%, transparent);
+        }
+        .day.unused {
+            background: color-mix(in srgb, var(--sleep-bad) 12%, transparent);
+        }
+
+        /* The room's ranges. Their rows share what the card's last row leaves over. */
+        .ranges {
+            flex: 1 1 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .bins-head {
+            flex: none;
+            display: flex;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 11px;
+            line-height: ${BINS_HEAD}px;
+            white-space: nowrap;
+            color: var(--secondary-text-color);
+        }
+        /* As wide as the ranges under it, so the legend starts where the meters do. */
+        .bins-head > :first-child {
+            flex: none;
+            width: 78px;
+        }
+        .bins-head .legend {
+            flex: 1 1 0;
+            min-width: 0;
+            overflow: hidden;
+            gap: 6px;
+            line-height: ${BINS_HEAD}px;
+        }
+        .bins {
+            flex: 1 1 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+        }
+        .bin {
+            flex: 1 0 ${BIN}px;
+            max-height: ${BIN + 16}px;
+            display: grid;
+            grid-template-columns: 78px minmax(0, 1fr) 64px;
+            gap: 8px;
+            align-items: center;
+            font-size: 13px;
+        }
+        .meter {
+            height: 8px;
+        }
+        .bin-value {
+            font-weight: 600;
+            text-align: end;
+            white-space: nowrap;
+        }
+        .bin-value .muted {
+            font-weight: 400;
+        }
+
+        /* The tooltip: a line for each value, with its colour. */
+        .tip-heading {
+            font-weight: 600;
+        }
+        .tip-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .tip-line i {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        .tip-line b {
+            margin-inline-start: auto;
+            padding-inline-start: 10px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+
+        @media (hover: hover) {
+            .arrow:not(:disabled):hover,
+            .ring.tap:hover {
+                background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
+            }
+            .arrow:not(:disabled):hover,
+            .segment:not(.on):hover,
+            .legend button:hover {
+                color: var(--primary-text-color);
+            }
+            .tile.tap:hover {
+                background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+            }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .ring-fill,
+            .progress i,
+            .meter i {
+                transition: none;
+            }
+        }
+    `
+];
 
 // src/resmed-myair-sleep-card.ts
-var VIEWS = ["last_night", "nights", "room"];
-var NIGHTS_CHARTS = ["bars", "charts", "calendar"];
-var ROOM_CHARTS = ["scatter", "bins"];
-var METRICS = ["ahi", "usage", "leak", "score"];
-var ROOMS = ["temperature", "humidity"];
-var DEFAULT_DAYS = 90;
 var RETRY = 6e4;
-var BAR_CHART = 170;
-var SMALL_CHART = 64;
-var SCATTER_CHART = 220;
-var MIN_CHART = 90;
-var MIN_SMALL_CHART = 40;
-var CHART_GAP_PX = 20;
-var LEGEND_SHARE = 0.3;
-var LEGEND_PADDING = 6;
-var FIGURE_GAP = 18;
-var SCROLLBAR_PX = 22;
-var MIN_HEIGHTS = {
-  last_night: 184,
-  bars: 224,
-  charts: 342,
-  calendar: 200,
-  scatter: 214,
-  bins: 150
-};
+var REMOVED_OPTIONS2 = ["nights_chart"];
+var NARROW_PX = 400;
+var SESSION_TEXT = { character: 6, rest: 16 };
+var RING = { size: 46, line: 4 };
+var POINTS = { usage: 70, ahi: 5, mask: 5, leak: 20 };
+var SEGMENT = { icon: 20, padding: 12, bold: 1.04 };
+var TIP = { edge: 4, edges: 14, line: 15 };
 var LEVEL_COLORS = {
   good: "var(--sleep-good)",
   high: "var(--sleep-high)",
   bad: "var(--sleep-bad)"
+};
+var ROOM_COLORS = { temperature: "var(--sleep-temperature)", humidity: "var(--sleep-humidity)" };
+var ICONS = {
+  ahi: "mdi:lungs",
+  usage: "mdi:timer-outline",
+  leak: "mdi:face-mask",
+  score: "mdi:star-outline",
+  temperature: "mdi:thermometer",
+  humidity: "mdi:water-percent"
 };
 function numberLocale(hass, language) {
   switch (hass?.locale?.number_format) {
@@ -1455,39 +2806,98 @@ var ResmedMyairSleepCard = class extends i4 {
   constructor() {
     super();
     this.picked = {};
-    this.width = 0;
-    this.extra = 0;
-    this.gap = 0;
-    this.filled = 0;
-    this.held = 0;
-    this.heldSpread = false;
-    this.headroom = 0;
-    this.paired = false;
-    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measureSoon());
-    /** A bar chart's night under the pointer. A touch keeps its tooltip until the next touch elsewhere. */
-    this.hover = (event) => {
-      const target = event.target;
-      const card = this.renderRoot.querySelector("ha-card");
-      if (!target.classList?.contains("hit") || !card) {
-        this.hovered = void 0;
+    this.narrow = false;
+    this.plot = { width: 0, height: 0 };
+    this.trackWidth = 0;
+    this.segmentsShow = "both";
+    this.lineFit = { rest: "words", label: true };
+    this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measure());
+    this.gestures = /* @__PURE__ */ new Map();
+    this.openDialog = () => {
+      const dialog = this.renderRoot.querySelector("dialog");
+      const line = this.renderRoot.querySelector("ha-card");
+      if (!dialog || !line || dialog.open || !this.config) {
         return;
       }
-      const chart = card.querySelector("svg")?.getBoundingClientRect() ?? target.getBoundingClientRect();
-      const position = tooltipPosition(target.getBoundingClientRect(), card.getBoundingClientRect(), chart.top, drawnScale(card));
-      const index = Number(target.dataset.index);
-      if (this.hovered?.index !== index || this.hovered.flip !== position.flip) {
-        this.hovered = { index, ...position };
+      const inner = document.createElement("resmed-myair-sleep-card");
+      const full = { ...this.config };
+      for (const key of ["layout", "rows", "height", "grid_options", "layout_options"]) {
+        delete full[key];
+      }
+      inner.setConfig(full);
+      inner.hass = this.hass;
+      inner.nights = this.nights;
+      inner.fetchedFor = this.fetchedFor;
+      inner.toggleAttribute("in-dialog", true);
+      this.inner = inner;
+      dialog.replaceChildren(inner);
+      dialog.showModal();
+      placeDialog(dialog, line);
+      void inner.updateComplete.then(() => dialog.open && placeDialog(dialog, line));
+      window.addEventListener("resize", this.place);
+      window.addEventListener("scroll", this.place, true);
+    };
+    this.place = () => {
+      const dialog = this.renderRoot.querySelector("dialog");
+      const line = this.renderRoot.querySelector("ha-card");
+      if (dialog?.open && line) {
+        placeDialog(dialog, line);
       }
     };
-    this.unhover = (event) => {
-      if (event.pointerType !== "touch") {
-        this.hovered = void 0;
+    this.dialogClosed = () => {
+      this.stopFollowing();
+      this.renderRoot.querySelector("dialog")?.replaceChildren();
+      this.inner = void 0;
+      this.renderRoot.querySelector(".look-line")?.focus();
+    };
+    /** A tap on the backdrop, outside the dialog's box, closes it. */
+    this.dialogClick = (event) => {
+      const dialog = event.currentTarget;
+      const box = dialog.getBoundingClientRect();
+      const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
+      if (event.target === dialog && outside) {
+        dialog.close();
+      }
+    };
+    // ---- The tooltip ----
+    /** A night or a range under the pointer. A touch keeps its tooltip until the next touch elsewhere. */
+    this.point = (event) => {
+      const card = this.renderRoot.querySelector("ha-card");
+      const hit = event.target.closest?.(".hit");
+      if (!card || !hit) {
+        if (this.tip && event.type === "pointerdown") {
+          this.tip = void 0;
+        } else if (event.pointerType !== "touch") {
+          this.tip = void 0;
+        }
+        return;
+      }
+      const { date, bin } = hit.dataset;
+      const part = hit.localName === "rect" ? hit.closest(".look-plot") : hit;
+      const box = card.getBoundingClientRect();
+      const scale = box.width / card.offsetWidth || 1;
+      const place = tooltipPosition(hit.getBoundingClientRect(), box, part.getBoundingClientRect().top, scale);
+      const tip = { date, bin: bin === void 0 ? void 0 : Number(bin), ...place };
+      const height = TIP.edges + TIP.line * (1 + this.tipLines(tip).length);
+      tip.top = Math.max(TIP.edge, Math.min(tip.top, card.offsetHeight - height - TIP.edge));
+      if (JSON.stringify(tip) !== JSON.stringify(this.tip)) {
+        this.tip = tip;
+      }
+    };
+    this.unpoint = (event) => {
+      if (!(event instanceof PointerEvent) || event.pointerType !== "touch") {
+        this.tip = void 0;
+      }
+    };
+    this.touchedElsewhere = (event) => {
+      if (this.tip && !event.composedPath().includes(this)) {
+        this.tip = void 0;
       }
     };
     new ScrollFade(
       this,
-      () => this.isHeld() ? [...this.renderRoot.querySelectorAll(".scroller")] : [],
-      () => scrollIndicator(this.config ?? {}, DEFAULT_SCROLL_INDICATOR)
+      () => this.renderRoot.querySelectorAll(".look-scroll"),
+      () => "both"
     );
   }
   static getConfigElement() {
@@ -1498,24 +2908,46 @@ var ResmedMyairSleepCard = class extends i4 {
     return { entity: (hass ? cardEntities(hass)[0] : void 0) ?? "" };
   }
   setConfig(config) {
-    const language = browserLanguage();
+    const fail = (key, replacements) => {
+      throw new Error(this.text(`error.${key}`, replacements));
+    };
     if (!config?.entity || typeof config.entity !== "string") {
-      throw new Error(translate(language, "error.invalid_configuration"));
+      fail("invalid_configuration");
     }
-    const invalid = config.view != null && !VIEWS.includes(config.view) || config.nights_chart != null && !NIGHTS_CHARTS.includes(config.nights_chart) || config.room_chart != null && !ROOM_CHARTS.includes(config.room_chart) || config.metric != null && !METRICS.includes(config.metric) || config.room != null && !ROOMS.includes(config.room) || config.room_line != null && config.room_line !== "none" && !ROOMS.includes(config.room_line) || [config.days, config.ahi_limit, config.leak_limit, config.usage_hours].some(
-      (value) => value != null && (typeof value !== "number" || !(value > 0))
-    ) || config.days != null && !Number.isInteger(config.days);
-    if (invalid) {
-      throw new Error(translate(language, "error.invalid_option"));
+    const removed = [...REMOVED_OPTIONS2.filter((option) => option in config), ...removedOptions(config)];
+    if (removed.length) {
+      fail("removed_options", { options: removed.join(", ") });
     }
-    if (!validHeight(config)) {
-      throw new Error(translate(language, "error.invalid_height"));
-    }
-    if (!validRowStep(config)) {
-      throw new Error(translate(language, "error.invalid_row_step"));
-    }
-    if (!validScrollIndicator(config)) {
-      throw new Error(translate(language, "error.invalid_scroll_indicator"));
+    const oneOf = (allowed) => (value) => allowed.includes(value);
+    const someOf = (allowed, least) => (value) => Array.isArray(value) && value.length >= least && value.every(oneOf(allowed));
+    const positive = (value) => typeof value === "number" && value > 0;
+    const whole = (value) => positive(value) && Number.isInteger(value);
+    const valid = {
+      view: oneOf(VIEWS),
+      layout: oneOf(LAYOUTS),
+      metrics_layout: oneOf(METRICS_LAYOUTS),
+      room_chart: oneOf(ROOM_CHARTS),
+      metric: oneOf(METRICS),
+      room: oneOf(ROOMS),
+      room_line: oneOf(LINES),
+      metrics: someOf(METRICS, 1),
+      rooms: someOf(ROOMS, 1),
+      calendars: someOf(METRICS, 0),
+      ahi_limit: positive,
+      leak_limit: positive,
+      usage_hours: positive,
+      height: positive,
+      days: whole,
+      calendar_days: whole,
+      rows: whole,
+      list_rows: () => validListRows(config)
+    };
+    const wrong = Object.entries(valid).filter(([option, isValid]) => {
+      const value = config[option];
+      return value != null && !isValid(value);
+    });
+    if (wrong.length) {
+      fail("invalid_option", { options: wrong.map(([option]) => option).join(", ") });
     }
     if (config.entity !== this.config?.entity) {
       this.nights = void 0;
@@ -1525,25 +2957,42 @@ var ResmedMyairSleepCard = class extends i4 {
       this.retry = void 0;
     }
     this.picked = {};
-    this.config = { ...config };
+    this.tip = void 0;
+    this.config = withoutEmpty(config);
   }
+  /** The card's height in 50 px units, as Home Assistant counts it, a pixel less so its own rounding takes no row more. */
   getCardSize() {
-    return heightCardSize(this.config ?? {}, 5, this.minimum());
+    return (this.height() - 1) / 50;
   }
   getGridOptions() {
-    return { columns: 12, rows: "auto", min_columns: 6, min_rows: gridMinRows(this.minimum()) };
+    const config = this.config;
+    const columns = { columns: 12, min_columns: 12 };
+    if (!config) {
+      return columns;
+    }
+    if (isLine(config)) {
+      return { ...columns, rows: 1, min_rows: 1, max_rows: 1 };
+    }
+    const follows = config.view === "room" && config.room_chart !== "scatter" && config.rows === void 0 && config.height === void 0;
+    return { ...columns, ...follows ? {} : { rows: rowsFor(cardHeight(config, void 0, 0)) }, min_rows: leastRows(config) };
   }
   connectedCallback() {
     super.connectedCallback();
+    document.addEventListener("pointerdown", this.touchedElsewhere);
     if (this.hass) {
       this.requestUpdate();
     }
   }
   disconnectedCallback() {
     super.disconnectedCallback();
+    document.removeEventListener("pointerdown", this.touchedElsewhere);
+    this.stopFollowing();
     this.resizes?.disconnect();
     this.observed = void 0;
-    cancelAnimationFrame(this.frame ?? 0);
+    for (const gestures of this.gestures.values()) {
+      gestures.dispose();
+    }
+    this.gestures.clear();
     if (this.retry !== void 0) {
       window.clearTimeout(this.retry);
       this.retry = void 0;
@@ -1555,41 +3004,43 @@ var ResmedMyairSleepCard = class extends i4 {
       return true;
     }
     const previous = changed.get("hass");
-    return !previous || this.deviceEntities().some((id) => previous.states[id] !== this.hass?.states[id]) || previous.entities !== this.hass?.entities || previous.locale !== this.hass?.locale || previous.language !== this.hass?.language;
+    return !previous || // A card moved to another place starts following its size again at its next render.
+    !this.observed || this.deviceEntities().some((id) => previous.states[id] !== this.hass?.states[id]) || previous.entities !== this.hass?.entities || previous.locale !== this.hass?.locale || previous.language !== this.hass?.language;
   }
   render() {
     if (!this.hass || !this.config) {
       return A;
     }
-    if (!this.hass.states[this.config.entity]) {
-      return this.message(this.text("error.entity_not_found", { entity: this.config.entity }));
-    }
-    if (this.error) {
-      return this.message(this.error);
-    }
-    const held = this.isHeld();
-    const view = this.view();
-    const spread = this.chartHeight() === void 0 && (!held || this.heldSpread);
-    const classes = [held ? "held" : "", spread ? "spread" : ""].join(" ");
+    const config = this.config;
+    const line = isLine(config);
+    const message = !this.hass.states[config.entity] ? this.text("error.entity_not_found", { entity: config.entity }) : this.error ?? (this.nights && !this.nights.length ? this.text("common.no_nights") : void 0);
+    const body = message !== void 0 ? b2`<div class="message">${message}</div>` : !this.nights ? A : line ? this.line(this.nights) : this.content(this.view(), this.nights);
     return b2`
-            <ha-card class=${classes} style=${this.cardStyle()}>
-                <div class="card" @pointermove=${this.hover} @pointerdown=${this.hover} @pointerleave=${this.unhover}>
-                    ${this.nights && this.width ? this.content(view) : A}
-                </div>
-                ${this.tooltip()}
+            <ha-card
+                class="${this.narrow ? "narrow" : ""} ${line ? "line" : ""}"
+                style="height: ${this.height()}px"
+                @pointermove=${this.point}
+                @pointerdown=${this.point}
+                @pointerleave=${this.unpoint}
+            >
+                ${body} ${this.tooltip()}
             </ha-card>
         `;
   }
   updated(changed) {
     void this.fetch();
+    if (this.inner && changed.has("hass")) {
+      this.inner.hass = this.hass;
+    }
     const card = this.renderRoot.querySelector("ha-card");
     if (card && card !== this.observed) {
       this.resizes?.disconnect();
-      this.resizes?.observe(card);
+      this.resizes?.observe(card, { box: "border-box" });
       this.observed = card;
     }
-    if (![...changed.keys()].every((key) => ["extra", "gap", "filled", "hovered"].includes(String(key)))) {
-      this.measureSoon();
+    markBar(this, this.renderRoot.querySelector(".look-scroll"));
+    if ([...changed.keys()].some((key) => key !== "tip")) {
+      this.measure();
     }
   }
   // ---- Data ----
@@ -1639,17 +3090,6 @@ var ResmedMyairSleepCard = class extends i4 {
   view() {
     return this.config?.view ?? "last_night";
   }
-  /** What the card draws: the view, or for the views over time and the room, their chart. */
-  shape() {
-    const view = this.view();
-    if (view === "nights") {
-      return this.config?.nights_chart ?? "bars";
-    }
-    if (view === "room") {
-      return this.config?.room_chart ?? "bins";
-    }
-    return view;
-  }
   limits() {
     return {
       ahi_limit: this.config?.ahi_limit ?? DEFAULT_LIMITS.ahi_limit,
@@ -1657,191 +3097,465 @@ var ResmedMyairSleepCard = class extends i4 {
       usage_hours: this.config?.usage_hours ?? DEFAULT_LIMITS.usage_hours
     };
   }
-  metric() {
-    return this.picked.metric ?? this.config?.metric ?? "ahi";
+  /** The figures the card has. */
+  metrics() {
+    return metricsOf(this.config ?? {});
   }
-  line() {
+  metric() {
+    const metrics = this.metrics();
+    const asked = this.picked.metric ?? this.config?.metric;
+    return asked && metrics.includes(asked) ? asked : metrics[0] ?? "ahi";
+  }
+  roomLine() {
     return this.picked.line ?? this.config?.room_line ?? "temperature";
   }
   room() {
-    return this.picked.room ?? this.config?.room ?? "temperature";
+    const rooms = roomsOf(this.config ?? {});
+    const asked = this.picked.room ?? this.config?.room;
+    return asked && rooms.includes(asked) ? asked : rooms[0] ?? "temperature";
   }
-  days() {
-    return this.config?.days ?? DEFAULT_DAYS;
+  /** The days the card's charts cover, oldest first, or its calendar's. */
+  window(nights, days = this.config?.days ?? DEFAULT_DAYS) {
+    return nightsIn(nights, windowEnd(nights, this.today()), days);
   }
-  minimum() {
-    return MIN_HEIGHTS[this.shape()] ?? MIN_HEIGHTS.last_night;
+  windowNights(nights) {
+    return this.window(nights).flatMap(({ night }) => night ? [night] : []);
   }
-  /** The chart's own height on automatic rows, or undefined for a view of rows. */
-  chartHeight() {
-    switch (this.shape()) {
-      case "bars":
-        return BAR_CHART;
-      case "charts":
-        return 4 * SMALL_CHART;
-      case "scatter":
-        return SCATTER_CHART;
-      default:
-        return void 0;
+  /** The card's height. The ranges are counted for the room's value that has the most of them, so choosing one moves nothing. */
+  height() {
+    const config = this.config;
+    if (!config) {
+      return rowsHeight(LAST_NIGHT.preferred);
     }
+    const nights = config.view === "room" && config.room_chart !== "scatter" ? this.windowNights(this.nights ?? []) : [];
+    return cardHeight(config, this.layout, Math.max(0, ...roomsOf(config).map((room) => bins(nights, room).length)));
   }
   // ---- Views ----
-  content(view) {
-    const nights = this.nights ?? [];
-    if (!nights.length) {
-      return b2`${this.head(this.text(`view.${view}`))}
-                <div class="part muted">${this.text("common.no_nights")}</div>`;
-    }
+  content(view, nights) {
     if (view === "last_night") {
       return this.lastNight(nights);
     }
     if (view === "nights") {
-      const shape = this.shape();
-      return shape === "calendar" ? this.calendar(nights) : shape === "charts" ? this.smallCharts(nights) : this.bars(nights);
+      if (asCharts(this.config)) {
+        return this.smallCharts(nights);
+      }
+      return this.config?.calendars?.includes(this.metric()) ? this.calendar(nights) : this.bars(nights);
     }
-    return this.shape() === "scatter" ? this.scatterView(nights) : this.binsView(nights);
+    return this.config?.room_chart === "scatter" ? this.scatterView(nights) : this.binsView(nights);
   }
-  head(title, aside) {
-    return b2`<div class="head part">
-            <span class="title">${title}</span>${aside ? b2`<span class="aside">${aside}</span>` : A}
+  head(own, aside = "") {
+    const config = this.config;
+    if (!hasHeader(config)) {
+      return A;
+    }
+    return b2`<div class="look-header">
+            ${config.icon ? b2`<div class="look-disc"><ha-icon icon=${config.icon}></ha-icon></div>` : A}
+            <span class="look-title">${titleOf(config, own)}</span
+            >${typeof aside === "string" ? aside ? b2`<span class="aside">${aside}</span>` : A : aside}
         </div>`;
   }
-  chips(options, chosen, pick, label) {
-    return b2`<div class="chips part">
+  /** The control that chooses what the whole card shows, when there is something to choose. */
+  segments(options, chosen, pick, label) {
+    if (options.length < 2) {
+      return A;
+    }
+    return b2`<div class="segments ${this.segmentsShow}" role="group">
             ${options.map(
-      (value) => b2`<button class="chip ${value === chosen ? "on" : ""}" aria-pressed=${value === chosen} @click=${() => pick(value)}>
-                        ${label(value)}
+      (value) => b2`<button
+                        class="segment ${value === chosen ? "on" : ""}"
+                        aria-pressed=${value === chosen}
+                        aria-label=${label(value)}
+                        title=${this.segmentsShow === "icons" ? label(value) : A}
+                        @click=${() => pick(value)}
+                    >
+                        ${this.segmentsShow === "names" ? A : b2`<ha-icon icon=${ICONS[value]}></ha-icon>`}
+                        <span class="segment-name">${label(value)}</span>
                     </button>`
     )}
         </div>`;
   }
+  metricSegments() {
+    return this.segments(
+      this.metrics(),
+      this.metric(),
+      (metric) => this.picked = { ...this.picked, metric },
+      (metric) => this.text(`metric.${metric}`)
+    );
+  }
+  roomSegments() {
+    return this.segments(
+      roomsOf(this.config ?? {}),
+      this.room(),
+      (room) => this.picked = { ...this.picked, room },
+      (room) => this.text(`room.${room}`)
+    );
+  }
+  /** The nights view's title: the figure's name when there is only one. */
+  nightsTitle() {
+    const metrics = this.metrics();
+    return metrics.length === 1 ? this.text(`metric.${metrics[0]}`) : this.text("view.nights");
+  }
+  // ---- Last night ----
   lastNight(nights) {
-    const night = latestNight(nights);
-    const limits = this.limits();
-    const score = night.score;
-    const scoreLevel = level("score", score, limits);
-    const chip = score === void 0 ? void 0 : b2`<span class="score" style="color: ${LEVEL_COLORS[scoreLevel ?? "good"]}"
-                      >${this.text("last.score", { score: String(score) })}</span
-                  >`;
-    const parts = [
-      ["usage", night.usage_score, 70],
-      ["ahi", night.ahi_score, 5],
-      ["mask", night.mask_score, 5],
-      ["leak", night.leak_score, 20]
-    ];
-    const shown = parts.filter(([, value]) => value !== void 0);
-    const row = (icon, label, value, metric, raw) => {
-      const mark = metric ? level(metric, raw, limits) : void 0;
-      return b2`<div class="figure">
-                <ha-icon icon=${icon}></ha-icon><span class="label">${label}</span>
-                <span class="value"
-                    >${value}${mark ? b2`<span class="dot" style="background: ${LEVEL_COLORS[mark]}"></span>` : A}</span
-                >
-            </div>`;
+    const stepped = steppedNights(nights);
+    const newest = latestNight(nights);
+    const picked = stepped.findIndex((night2) => night2.date === this.picked.night);
+    const at = picked < 0 ? stepped.indexOf(newest) : picked;
+    const night = stepped[at] ?? newest;
+    const isNewest = night === newest;
+    const date = `${this.weekdayLabel(night.date)} ${this.dayLabel(night.date)}`;
+    const step = (by) => {
+      const next = stepped[at + by];
+      if (next) {
+        this.picked = { ...this.picked, night: next === newest ? void 0 : next.date };
+      }
     };
-    const usage = night.usage_minutes;
+    const arrow = (by, icon, key, disabled) => b2`<button class="arrow" ?disabled=${disabled} aria-label=${this.text(key)} title=${this.text(key)} @click=${() => step(by)}>
+                <ha-icon icon=${icon}></ha-icon>
+            </button>`;
+    const aside = this.config?.night_arrows ? b2`<div class="stepper">
+                  ${arrow(-1, "mdi:chevron-left", "last.earlier", at === 0)}
+                  <span class="date ${isNewest ? "" : "chosen"}">${date}</span>
+                  ${arrow(1, "mdi:chevron-right", "last.later", isNewest)}
+              </div>` : b2`<span class="date">${date}</span>`;
+    const large = this.height() >= rowsHeight(LAST_NIGHT.preferred);
     return b2`
-            ${this.head(this.text("view.last_night"), b2`<span class="date">${this.dayLabel(night.date)}</span>${chip ?? A}`)}
-            <div class="part">
-                ${night.start && night.end ? this.session(night) : b2`<div class="muted">${this.text("last.no_session")}</div>`}
-            </div>
-            ${shown.length ? b2`<div class="parts part">
-                          ${shown.map(
-      ([key, value, most]) => b2`<span class="score-part">${this.text(`last.part_${key}`)} <b>${value}</b>/${most}</span>`
-    )}
-                      </div>` : A}
-            <div class="scroller part">
-                <div class="figures ${this.paired ? "paired" : ""}">
-                    ${row("mdi:lungs", "AHI", this.number(night.ahi, 1), "ahi", night.ahi)}
-                    ${row("mdi:timer-outline", this.text("metric.usage"), usage === void 0 ? "\u2013" : this.duration(usage), "usage", metricValue(night, "usage"))}
-                    ${row("mdi:face-mask", this.text("metric.leak"), `${this.number(night.leak, 1)} L/min`, "leak", night.leak)}
-                    ${row("mdi:face-mask-outline", this.text("last.mask_pairs"), this.number(night.mask_pairs, 0))}
-                    ${night.temperature === void 0 ? A : row(
-      "mdi:thermometer",
-      this.text("room.temperature"),
-      `${this.number(night.temperature, 1)} ${this.temperatureUnit()}`
-    )}
-                    ${night.humidity === void 0 ? A : row("mdi:water-percent", this.text("room.humidity"), `${this.number(night.humidity, 0)} %`)}
-                </div>
-            </div>
+            ${this.head(this.text(isNewest ? "view.last_night" : "view.night"), aside)}
+            <div class="night">${this.ring(night)} ${this.session(night)}</div>
+            <div class="tiles ${large ? "large" : ""}">${this.tiles(night).map((tile) => this.tile(tile, large))}</div>
         `;
   }
-  session(night) {
-    const start = night.start;
-    const end = night.end;
-    return b2`${timeline({
-      width: this.width,
-      start: this.hourOfNight(start, night.date),
-      end: this.hourOfNight(end, night.date),
-      startLabel: this.time(start),
-      endLabel: this.time(end),
-      hourLabel: (hour) => String(hour).padStart(2, "0")
-    })}`;
+  /** The score as a ring filled by it, in its level's colour. */
+  ring(night) {
+    const { size, line } = RING;
+    const radius = (size - line) / 2;
+    const length = 2 * Math.PI * radius;
+    const score = night.score;
+    const color = this.color("score", score);
+    const label = `${this.text("metric.score")} ${this.number(score, 0)}`;
+    return this.tappable(
+      "score",
+      b2`<svg width=${size} height=${size} aria-hidden="true">
+                    <circle class="ring-track" cx=${size / 2} cy=${size / 2} r=${radius} stroke-width=${line}></circle>
+                    <circle
+                        class="ring-fill"
+                        cx=${size / 2}
+                        cy=${size / 2}
+                        r=${radius}
+                        stroke-width=${line}
+                        stroke-dasharray="${length * (score ?? 0) / 100} ${length}"
+                        style="stroke: ${color}${score ? "" : "; opacity: 0"}"
+                    ></circle>
+                </svg>
+                <span>${this.number(score, 0)}</span>`,
+      "ring",
+      label
+    );
   }
-  /** The nights of the window, each as a bar of the metric, coloured by its level. */
+  /** The night from 20:00 to noon, with the session as a bar on it and its times in the bar, or beside a short one. */
+  session(night) {
+    const { from, to, every } = NIGHT;
+    const hours = Array.from({ length: (to - from) / every + 1 }, (_2, index) => from + index * every);
+    let bar = b2`<span class="no-session">${this.text("last.no_session")}</span>`;
+    const place = sessionBar(night, this.zone());
+    if (place && night.start && night.end) {
+      const { left, width } = place;
+      const times = [this.time(night.start), this.time(night.end)];
+      const inside = width / 100 * this.trackWidth >= times.join("").length * SESSION_TEXT.character + SESSION_TEXT.rest;
+      const beside = left + width / 2 < 50 ? `left: calc(${left + width}% + 6px)` : `right: calc(${100 - left}% + 6px)`;
+      bar = b2`<span class="session" style="left: ${left}%; width: ${width}%"
+                    >${inside ? times.map((time) => b2`<span>${time}</span>`) : A}</span
+                >${inside || !this.trackWidth ? A : b2`<span class="session-beside" style=${beside}>${times.join("\u2013")}</span>`}`;
+    }
+    return b2`<div class="timeline">
+            <div class="track">${hours.slice(1, -1).map((hour) => b2`<i style="left: ${placeOfHour(hour)}%"></i>`)} ${bar}</div>
+            <div class="hours">
+                ${hours.map((hour) => b2`<span style="left: ${placeOfHour(hour)}%">${String(hour % 24).padStart(2, "0")}</span>`)}
+            </div>
+        </div>`;
+  }
+  tiles(night) {
+    const limits = this.limits();
+    const usage = night.usage_minutes;
+    const range = (least, most, decimals) => least === void 0 || most === void 0 ? "\u2013" : `${this.number(least, decimals)}\u2013${this.number(most, decimals)}`;
+    const withUnit = (value, decimals, unit) => b2`${this.number(value, decimals)}${value === void 0 ? A : b2`<small>${unit}</small>`}`;
+    const [h3, min] = [this.text("common.hours"), this.text("common.minutes")];
+    return [
+      {
+        sensor: "ahi",
+        name: this.text("metric.ahi"),
+        value: this.number(night.ahi, 1),
+        level: level("ahi", night.ahi, limits),
+        points: night.ahi_score,
+        most: POINTS.ahi
+      },
+      {
+        sensor: "usage",
+        name: this.text("metric.usage"),
+        value: usage === void 0 ? "\u2013" : b2`${Math.floor(usage / 60)}<small>${h3}</small> ${String(usage % 60).padStart(2, "0")}<small>${min}</small>`,
+        level: level("usage", metricValue(night, "usage"), limits),
+        points: night.usage_score,
+        most: POINTS.usage
+      },
+      {
+        sensor: "leak",
+        name: this.text("metric.leak"),
+        value: withUnit(night.leak, 1, "L/min"),
+        level: level("leak", night.leak, limits),
+        points: night.leak_score,
+        most: POINTS.leak
+      },
+      {
+        sensor: "mask_pairs",
+        name: this.text("last.mask_pairs_short"),
+        long: this.text("last.mask_pairs"),
+        value: this.number(night.mask_pairs, 0),
+        points: night.mask_score,
+        most: POINTS.mask
+      },
+      {
+        sensor: "temperature",
+        name: this.text("room.temperature"),
+        value: withUnit(night.temperature, 1, this.temperatureUnit()),
+        range: range(night.temperature_min, night.temperature_max, 1)
+      },
+      {
+        sensor: "humidity",
+        name: this.text("room.humidity"),
+        value: withUnit(night.humidity, 0, "%"),
+        range: range(night.humidity_min, night.humidity_max, 0)
+      }
+    ];
+  }
+  /** A tile: large, with its points as a line or its range under the value, or low, with its points in the corner. */
+  tile(tile, large) {
+    const { points, most } = tile;
+    const color = tile.level ? LEVEL_COLORS[tile.level] : "var(--secondary-text-color)";
+    const over = tile.level === "high" || tile.level === "bad";
+    const given = most === void 0 ? void 0 : `${points ?? "\u2013"}/${most}`;
+    const under = given === void 0 ? tile.range : `${given} ${this.text("last.points_short")}`;
+    return this.tappable(
+      tile.sensor,
+      b2`<span class="tile-head"
+                    ><span class="tile-name" title=${tile.long ?? tile.name}>${tile.name}</span
+                    >${!large && given ? b2`<span>${given}</span>` : A}</span
+                >
+                <span class="tile-value" style=${over ? `color: ${color}` : ""}>${tile.value}</span>
+                ${large && most !== void 0 ? b2`<span class="progress"
+                              ><i style="width: ${(points ?? 0) / most * 100}%; background-color: ${color}"></i
+                          ></span>` : A}
+                ${large ? b2`<span class="tile-under">${under}</span>` : A}`,
+      "tile"
+    );
+  }
+  /** Last night in one row. It opens the whole card in a dialog. */
+  line(nights) {
+    const night = latestNight(nights);
+    const score = night.score;
+    const limits = this.limits();
+    const tone = (metric) => {
+      const mark = level(metric, metricValue(night, metric), limits);
+      return mark === "high" || mark === "bad" ? mark : void 0;
+    };
+    const usage = this.value("usage", metricValue(night, "usage"));
+    const title = titleOf(this.config, this.text("view.last_night")) || this.text("view.last_night");
+    return b2`<div
+                class="look-line look-line-inset tap look-fit-${this.lineFit.rest}"
+                role="button"
+                tabindex="0"
+                aria-haspopup="dialog"
+                aria-label="${title}, ${this.text("metric.score")} ${this.number(score, 0)}, ${usage}"
+                @click=${this.openDialog}
+                @keydown=${(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        this.openDialog();
+      }
+    }}
+            >
+                <span class="look-disc score ${(score ?? 0) > 99 ? "wide" : ""}" style="--look-state: ${this.color("score", score)}"
+                    ><span
+                        >${this.number(score, 0)}${score === void 0 ? A : b2`<small>${this.text("last.points_short")}</small>`}</span
+                    ></span
+                >
+                <span class="look-line-main">${usage}</span>
+                ${lineRest(
+      [
+        {
+          long: `${this.text("metric.ahi")} ${this.number(night.ahi, 1)}`,
+          short: this.number(night.ahi, 1),
+          icon: ICONS.ahi,
+          tone: tone("ahi")
+        },
+        {
+          long: `${this.text("metric.leak")} ${this.value("leak", night.leak)}`,
+          short: this.number(night.leak, 1),
+          icon: ICONS.leak,
+          tone: tone("leak")
+        }
+      ],
+      this.lineFit
+    )}
+            </div>
+            <dialog class="look-dialog" aria-label=${title} @close=${this.dialogClosed} @click=${this.dialogClick}></dialog>`;
+  }
+  stopFollowing() {
+    window.removeEventListener("resize", this.place);
+    window.removeEventListener("scroll", this.place, true);
+  }
+  // ---- Tap, hold and double tap ----
+  /** The machine's sensor with a translation key, or undefined for one that is disabled or not there. */
+  sensor(key) {
+    return this.deviceEntities().find((id) => this.hass?.entities?.[id]?.translation_key === key && this.hass.states[id]);
+  }
+  /** A part that stands for a sensor, which takes the gestures, or the part alone when there is nothing to open. */
+  tappable(key, content, part, label) {
+    const entity = this.sensor(key);
+    if (!entity || !isTappable(this.config ?? {})) {
+      return b2`<div class=${part} aria-label=${label ?? A}>${content}</div>`;
+    }
+    const gestures = this.gesturesFor(entity);
+    return b2`<div
+            class="${part} tap"
+            role="button"
+            tabindex="0"
+            aria-label=${label ?? A}
+            @pointerdown=${(event) => gestures.pointerDown(event)}
+            @pointerup=${() => gestures.pointerUp()}
+            @pointercancel=${() => gestures.pointerUp()}
+            @pointerleave=${() => gestures.pointerUp()}
+            @click=${() => gestures.click()}
+            @keydown=${(event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        gestures.click();
+      }
+    }}
+        >
+            ${content}
+        </div>`;
+  }
+  gesturesFor(entity) {
+    let detector = this.gestures.get(entity);
+    if (!detector) {
+      detector = new GestureDetector(
+        () => this.config,
+        (gesture) => this.act(entity, gesture)
+      );
+      this.gestures.set(entity, detector);
+    }
+    return detector;
+  }
+  act(entity, gesture) {
+    const { tap_action, hold_action, double_tap_action } = this.config ?? {};
+    this.dispatchEvent(
+      new CustomEvent("hass-action", {
+        detail: { config: { entity, tap_action, hold_action, double_tap_action }, action: gesture },
+        bubbles: true,
+        composed: true
+      })
+    );
+  }
+  // ---- The nights ----
+  /** The nights of the window, each as a bar of the figure, coloured by its level. */
   bars(nights) {
     const metric = this.metric();
-    const days = nightsIn(nights, windowEnd(nights, this.today()), this.days());
-    const line = this.line();
-    const height = BAR_CHART + this.extra;
+    const days = this.window(nights);
+    const line = this.roomLine();
     return b2`
-            ${this.head(this.text("view.nights"))}
-            ${this.chips(
-      METRICS,
-      metric,
-      (value) => this.picked = { ...this.picked, metric: value },
-      (value) => this.text(`metric.${value}`)
-    )}
-            <div class="chart part">
-                ${barChart(this.barsOf(days, metric), {
-      width: this.width,
-      height,
-      hovered: this.hovered?.index,
-      goal: this.goal(metric),
+            ${this.head(this.nightsTitle())} ${this.metricSegments()}
+            <div class="chart">
+                ${this.plot.width ? barChart(this.barsOf(days, metric), {
+      ...this.barOptions(metric),
+      ...this.plot,
+      legend: b2`<div class="look-plate look-legend legend">${this.legendEntries(metric)}</div>`,
       dates: this.dateLabels(days.map(({ date }) => date)),
       line: line === "none" ? void 0 : {
         values: days.map(({ night }) => used(night) ? night?.[line] : void 0),
-        color: line === "temperature" ? "var(--sleep-temperature)" : "var(--sleep-humidity)",
+        color: ROOM_COLORS[line],
         label: (value) => `${this.number(value, 0)}${line === "temperature" ? "\xB0" : "%"}`
-      },
-      number: (value) => this.number(value, value % 1 ? 1 : 0),
-      unit: this.unit(metric)
-    })}
+      }
+    }) : A}
             </div>
-            ${this.chips(
-      ["none", ...ROOMS],
-      line,
-      (value) => this.picked = { ...this.picked, line: value },
-      (value) => this.text(`room.${value}`)
+            <div class="look-pills">
+                ${LINES.map(
+      (value) => b2`<button
+                            class="look-pill ${value === line ? "on" : ""}"
+                            aria-pressed=${value === line}
+                            @click=${() => this.picked = { ...this.picked, line: value }}
+                        >
+                            ${this.text(`room.${value}`)}
+                        </button>`
     )}
+            </div>
         `;
   }
+  /** What each colour means for a figure, the last one with its unit. A usage of none has no bar, and the calendar names it. */
+  ranges(metric) {
+    const { ahi_limit, leak_limit, usage_hours } = this.limits();
+    const number = (value) => this.limit(value);
+    const over = (limit, most, unit) => [
+      ["good", `< ${number(limit)}`],
+      ["high", `${number(limit)}\u2013${number(most)}`],
+      ["bad", `> ${number(most)}${unit}`]
+    ];
+    switch (metric) {
+      case "ahi":
+        return over(ahi_limit, badOver("ahi", this.limits()), "");
+      case "leak":
+        return over(leak_limit, badOver("leak", this.limits()), " L/min");
+      case "usage":
+        return [
+          ["good", `\u2265 ${number(usage_hours)} h`],
+          ["high", `< ${number(usage_hours)} h`]
+        ];
+      case "score":
+        return [
+          ["good", "\u2265 80"],
+          ["high", "60\u201379"],
+          ["bad", "< 60"]
+        ];
+    }
+  }
+  legendEntries(metric) {
+    return this.ranges(metric).map(([value, label]) => b2`<span class=${value}>${label}</span>`);
+  }
+  barOptions(metric) {
+    return {
+      hovered: this.tip?.date,
+      goal: this.goal(metric),
+      cut: cutOver(metric, this.limits()),
+      number: (value) => this.number(value, value % 1 ? 1 : 0),
+      unit: this.unit(metric)
+    };
+  }
   smallCharts(nights) {
-    const days = nightsIn(nights, windowEnd(nights, this.today()), this.days());
-    const height = SMALL_CHART + this.extra / 4;
+    const days = this.window(nights);
+    const metrics = this.metrics();
+    const count = metrics.length;
+    const height = Math.floor((this.plot.height - AXIS - count * SMALL_LABEL - (count - 1) * SMALL_GAP) / count);
     return b2`
-            ${this.head(this.text("view.nights"))}
-            ${METRICS.map(
-      (metric, index) => b2`<div class="small part">
-                        <div class="small-label">${this.text(`metric.${metric}`)}</div>
-                        ${barChart(this.barsOf(days, metric), {
-        width: this.width,
-        height: height + (index === METRICS.length - 1 ? AXIS : 0),
-        hovered: this.hovered?.index,
-        goal: this.goal(metric),
-        dates: index === METRICS.length - 1 ? this.dateLabels(days.map(({ date }) => date)) : void 0,
-        number: (value) => this.number(value, value % 1 ? 1 : 0),
-        unit: this.unit(metric)
-      })}
-                    </div>`
-    )}
+            ${this.head(this.nightsTitle())}
+            <div class="chart">
+                ${this.plot.width && height > 0 ? metrics.map((metric, index) => {
+      const last = index === count - 1;
+      return b2`<div class="small-label">
+                                      <span>${this.text(`metric.${metric}`)}</span><span class="legend">${this.legendEntries(metric)}</span>
+                                  </div>
+                                  ${barChart(this.barsOf(days, metric), {
+        ...this.barOptions(metric),
+        width: this.plot.width,
+        height: height + (last ? AXIS : 0),
+        dates: last ? this.dateLabels(days.map(({ date }) => date)) : void 0
+      })}`;
+    }) : A}
+            </div>
         `;
   }
   calendar(nights) {
     const metric = this.metric();
     const limits = this.limits();
-    const end = windowEnd(nights, this.today());
-    const days = nightsIn(nights, end, this.days());
+    const days = this.window(nights, this.config?.calendar_days ?? DEFAULT_CALENDAR_DAYS);
     const byDate = new Map(days.map((day) => [day.date, day.night]));
     const months = [...new Set(days.map(({ date }) => date.slice(0, 7)))].reverse();
     const weekdays = Array.from(
@@ -1853,104 +3567,81 @@ var ResmedMyairSleepCard = class extends i4 {
         return b2`<div class="day outside"></div>`;
       }
       const night = byDate.get(date);
-      const value = metricValue(night, metric);
       const unused = !used(night);
-      const mark = unused ? void 0 : level(metric, value, limits);
-      const tooltip = `${this.dayLabel(date)} \xB7 ${unused ? this.text("calendar.unused") : `${this.text(`metric.${metric}`)} ${this.value(metric, value)}`}`;
-      return b2`<div class="day ${unused ? "unused" : mark ?? ""}" title=${tooltip}>${Number(date.slice(8))}</div>`;
+      const mark = unused ? void 0 : level(metric, metricValue(night, metric), limits);
+      const label = [this.dayLabel(date), ...this.nightLines(night, [metric]).map((line) => `${line.name} ${line.value}`)].join(", ");
+      return b2`<div class="day hit ${unused ? "unused" : mark ?? ""}" data-date=${date} role="img" aria-label=${label}>
+                <span>${Number(date.slice(8))}</span>
+            </div>`;
     };
     return b2`
-            ${this.head(this.text("view.nights"), this.text("calendar.compliance", { value: String(compliance(nights, end, limits)) }))}
-            ${this.chips(
-      METRICS,
-      metric,
-      (value) => this.picked = { ...this.picked, metric: value },
-      (value) => this.text(`metric.${value}`)
-    )}
-            <div class="scroller calendar part">
-                <div class="months">
-                    ${months.map((month) => {
+            ${this.head(this.nightsTitle(), this.text("calendar.compliance", { value: String(compliance(nights, windowEnd(nights, this.today()), limits)) }))}
+            ${this.metricSegments()}
+            <div class="months look-scroll" @scroll=${this.unpoint}>
+                ${months.map((month) => {
       const first = `${month}-01`;
-      const length = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-      const weekday = (date) => ((/* @__PURE__ */ new Date(`${date}T00:00:00Z`)).getUTCDay() + 6) % 7;
-      const shown = days[0] && days[0].date > first ? addDays(days[0].date, -weekday(days[0].date)) : first;
-      const from = shown < first ? first : shown;
-      const skipped = Number(from.slice(8)) - 1;
+      const { blanks, dates } = monthDays(month, days[0]?.date ?? first);
       return b2`<div class="month">
-                            <div class="month-name">${this.monthLabel(first)}</div>
-                            <div class="grid weekdays">${weekdays.map((day) => b2`<div class="weekday">${day}</div>`)}</div>
-                            <div class="grid">
-                                ${Array.from({ length: weekday(from) }, () => b2`<div></div>`)}
-                                ${Array.from({ length: length - skipped }, (_2, index) => cell(addDays(from, index)))}
-                            </div>
-                        </div>`;
+                        <div class="month-name">${this.monthLabel(first)}</div>
+                        <div class="grid">${weekdays.map((day) => b2`<div class="weekday">${day}</div>`)}</div>
+                        <div class="grid">${Array.from({ length: blanks }, () => b2`<div></div>`)} ${dates.map(cell)}</div>
+                    </div>`;
     })}
-                </div>
             </div>
-            <div class="legend part">
-                <span class="good">${this.text("calendar.good")}</span><span class="high">${this.text("calendar.high")}</span>
-                <span class="bad">${this.text("calendar.bad")}</span><span class="unused">${this.text("calendar.unused")}</span>
-            </div>
+            <div class="legend">${this.legendEntries(metric)}<span class="unused">${this.text("calendar.unused")}</span></div>
         `;
   }
-  /** The nights of the window, for the room's views. */
-  windowNights(nights) {
-    return nightsIn(nights, windowEnd(nights, this.today()), this.days()).flatMap(({ night }) => night ? [night] : []);
-  }
+  // ---- Sleep and the room ----
   scatterView(nights) {
     const room = this.room();
     const limits = this.limits();
     const points = roomNights(this.windowNights(nights), room);
-    const leak = limits.leak_limit;
-    const most = Math.round(leak * 5 / 3);
     const hidden = this.picked.hidden ?? [];
-    const leakLevel = (night) => level("leak", night.leak, limits) ?? "good";
-    const entry = (value, label) => b2`<button
-                class="${value} ${hidden.includes(value) ? "off" : ""}"
-                aria-pressed=${!hidden.includes(value)}
-                @click=${() => this.picked = {
-      ...this.picked,
-      hidden: hidden.includes(value) ? hidden.filter((other) => other !== value) : [...hidden, value]
-    }}
-            >
-                ${label}
-            </button>`;
-    const legend = b2`<div class="legend inside">
-            ${entry("good", this.text("room.leak_below", { value: this.number(leak, 0) }))}
-            ${entry("high", `${this.number(leak, 0)}\u2013${this.number(most, 0)}`)}
-            ${entry("bad", this.text("room.leak_over", { value: this.number(most, 0) }))}
+    const isHidden = (night) => {
+      const leak = level("leak", night.leak, limits);
+      return leak !== void 0 && hidden.includes(leak);
+    };
+    const legend = b2`<div class="look-plate look-legend legend">
+            <span>${this.text("metric.leak")}</span>
+            ${this.ranges("leak").map(
+      ([value, label]) => b2`<button
+                        class="${value} ${hidden.includes(value) ? "off" : ""}"
+                        aria-pressed=${!hidden.includes(value)}
+                        @click=${() => this.picked = {
+        ...this.picked,
+        hidden: hidden.includes(value) ? hidden.filter((other) => other !== value) : [...hidden, value]
+      }}
+                    >
+                        ${label}
+                    </button>`
+    )}
         </div>`;
     return b2`
-            ${this.head(this.text("view.room"), this.text("room.nights", { count: String(points.length) }))}
-            ${this.chips(
-      ROOMS,
-      room,
-      (value) => this.picked = { ...this.picked, room: value },
-      (value) => this.text(`room.${value}`)
-    )}
-            <div class="chart part">
-                ${points.length ? scatter(
+            ${this.head(this.text("view.room"), this.text("room.nights", { count: String(points.length) }))} ${this.roomSegments()}
+            <div class="chart">
+                ${!points.length ? b2`<div class="message">${this.text("room.empty")}</div>` : this.plot.width ? scatter(
       points.map((night) => ({
+        date: night.date,
         x: night[room],
         y: night.ahi,
-        color: LEVEL_COLORS[leakLevel(night)],
-        hidden: hidden.includes(leakLevel(night)),
-        tooltip: `${this.dayLabel(night.date)} \xB7 AHI ${this.number(night.ahi, 1)} \xB7 ${this.roomValue(room, night[room])} \xB7 ${this.text("metric.leak")} ${this.number(night.leak, 1)} L/min`
+        color: this.color("leak", night.leak),
+        hidden: isHidden(night)
       })),
       {
-        width: this.width,
-        height: SCATTER_CHART + this.extra,
+        ...this.plot,
         step: roomStep(room),
         goal: limits.ahi_limit,
         unit: this.text("metric.ahi"),
-        headroom: Math.min(this.headroom, LEGEND_SHARE * (SCATTER_CHART + this.extra - AXIS)),
         legend,
         number: (value) => this.number(value, value % 1 ? 1 : 0),
         xLabel: (value) => `${this.number(value, 0)}${room === "temperature" ? "\xB0" : " %"}`
       }
-    ) : b2`<div class="muted empty" style="height: ${SCATTER_CHART + this.extra}px">${this.text("room.empty")}</div>`}
+    ) : A}
             </div>
         `;
+  }
+  binRange(bin) {
+    return `${this.number(bin.from, 0)}\u2013${this.number(bin.to, 0)} ${this.room() === "temperature" ? this.temperatureUnit() : "%"}`;
   }
   binsView(nights) {
     const room = this.room();
@@ -1958,103 +3649,105 @@ var ResmedMyairSleepCard = class extends i4 {
     const list = bins(this.windowNights(nights), room);
     const most = Math.max(2 * limits.ahi_limit, ...list.map((bin) => bin.average));
     const count = list.reduce((sum, bin) => sum + bin.count, 0);
-    const unit = room === "temperature" ? this.temperatureUnit() : "%";
     return b2`
-            ${this.head(this.text("view.room"), this.text("room.nights", { count: String(count) }))}
-            ${this.chips(
-      ROOMS,
-      room,
-      (value) => this.picked = { ...this.picked, room: value },
-      (value) => this.text(`room.${value}`)
-    )}
-            ${list.length ? b2`<div class="bins-head part">
-                              <span>${this.text(`room.${room}`)}</span><span>${this.text("room.average_ahi")}</span
+            ${this.head(this.text("view.room"), this.text("room.nights", { count: String(count) }))} ${this.roomSegments()}
+            ${list.length ? b2`<div class="ranges">
+                          <div class="bins-head">
+                              <span>${this.text(`room.${room}`)}</span><span class="legend">${this.legendEntries("ahi")}</span
                               ><span>${this.text("room.ahi_nights")}</span>
                           </div>
-                          <div class="scroller part">
+                          <div class="bins look-scroll" @scroll=${this.unpoint}>
                               ${list.map(
-      (bin) => b2`<div
-                                          class="bin"
-                                          title=${this.text("room.bin_tooltip", { count: String(bin.count), least: this.number(bin.least, 1), most: this.number(bin.most, 1) })}
-                                      >
-                                          <span class="muted">${this.number(bin.from, 0)}–${this.number(bin.to, 0)} ${unit}</span>
-                                          <span class="track"
-                                              ><span
-                                                  class="fill"
-                                                  style="width: ${bin.average / most * 100}%; background: ${LEVEL_COLORS[level("ahi", bin.average, limits) ?? "good"]}"
-                                              ></span
+      (bin) => b2`<div class="bin hit" data-bin=${bin.from}>
+                                          <span class="muted">${this.binRange(bin)}</span>
+                                          <span class="meter"
+                                              ><i
+                                                  style="width: ${bin.average / most * 100}%; background-color: ${LEVEL_COLORS[level("ahi", bin.average, limits) ?? "good"]}"
+                                              ></i
                                           ></span>
-                                          <span class="figure-value"
+                                          <span class="bin-value"
                                               >${this.number(bin.average, 1)} <span class="muted">· ${bin.count}</span></span
                                           >
                                       </div>`
     )}
-                          </div>` : b2`<div class="part muted">${this.text("room.empty")}</div>`}
+                          </div>
+                      </div>` : b2`<div class="message">${this.text("room.empty")}</div>`}
         `;
   }
-  /** The hovered night's date and values: the shown metric with the room's line, or all four beside the small charts. */
+  /** A night's values for the figures asked, or that it wasn't used. */
+  nightLines(night, metrics) {
+    if (!used(night)) {
+      return [{ name: this.text("calendar.unused"), value: "" }];
+    }
+    return metrics.map((metric) => {
+      const value = metricValue(night, metric);
+      return { name: this.text(`metric.${metric}`), value: this.value(metric, value), color: this.color(metric, value) };
+    });
+  }
+  /** What the tooltip says under its heading: the figures its view shows, and the room's value where that is drawn too. */
+  tipLines(tip) {
+    const nights = this.nights ?? [];
+    if (tip.bin !== void 0) {
+      const bin = bins(this.windowNights(nights), this.room()).find(({ from }) => from === tip.bin);
+      return bin ? [
+        { name: this.text("room.average_ahi"), value: this.number(bin.average, 1) },
+        { name: this.text("room.range_ahi"), value: `${this.number(bin.least, 1)}\u2013${this.number(bin.most, 1)}` },
+        { name: this.text("room.nights_label"), value: String(bin.count) }
+      ] : [];
+    }
+    const night = nights.find(({ date }) => date === tip.date);
+    const roomValue = (room, color) => room === "none" || !used(night) || night?.[room] === void 0 ? [] : [{ name: this.text(`room.${room}`), value: this.roomValue(room, night[room]), color }];
+    if (this.view() === "room") {
+      return [...this.nightLines(night, ["ahi", "leak"]), ...roomValue(this.room())];
+    }
+    if (asCharts(this.config)) {
+      return this.nightLines(night, this.metrics());
+    }
+    const line = this.config?.calendars?.includes(this.metric()) ? "none" : this.roomLine();
+    return [...this.nightLines(night, [this.metric()]), ...line === "none" ? [] : roomValue(line, ROOM_COLORS[line])];
+  }
   tooltip() {
-    const hovered = this.hovered;
-    const shape = this.shape();
-    if (!hovered || !this.nights || shape !== "bars" && shape !== "charts") {
+    const tip = this.tip;
+    const lines = tip ? this.tipLines(tip) : [];
+    if (!tip || !lines.length) {
       return A;
     }
-    const day = nightsIn(this.nights, windowEnd(this.nights, this.today()), this.days())[hovered.index];
-    if (!day) {
-      return A;
-    }
-    const night = day.night;
-    const line = this.line();
-    const row = (color, label, value) => b2`<div class="tip-row">
-                <span class="tip-dot" style="background: ${color}"></span>${label}<span class="tip-value">${value}</span>
-            </div>`;
-    const rows = !used(night) ? [b2`<div class="muted">${this.text("calendar.unused")}</div>`] : [
-      ...(shape === "charts" ? METRICS : [this.metric()]).map((metric) => {
-        const value = metricValue(night, metric);
-        return row(this.color(metric, value), this.text(`metric.${metric}`), this.value(metric, value));
-      }),
-      ...shape === "bars" && line !== "none" && night?.[line] !== void 0 ? [
-        row(
-          line === "temperature" ? "var(--sleep-temperature)" : "var(--sleep-humidity)",
-          this.text(`room.${line}`),
-          this.roomValue(line, night[line])
-        )
-      ] : []
-    ];
-    const side = hovered.flip ? `right: ${hovered.x}px` : `left: ${hovered.x}px`;
-    return b2`<div class="tip" style="${side}; top: ${hovered.top}px">
-            <div class="tip-date">${this.weekdayLabel(day.date)} ${this.dayLabel(day.date)}</div>
-            ${rows}
+    const bin = tip.bin === void 0 ? void 0 : { from: tip.bin, to: tip.bin + roomStep(this.room()) };
+    const heading = bin ? this.binRange(bin) : `${this.weekdayLabel(tip.date)} ${this.dayLabel(tip.date)}`;
+    return b2`<div class="look-tip" role="tooltip" style="${tip.flip ? "right" : "left"}: ${tip.x}px; top: ${tip.top}px">
+            <div class="tip-heading">${heading}</div>
+            ${lines.map(
+      (line) => b2`<div class="tip-line">
+                        ${line.color ? b2`<i style="background: ${line.color}"></i>` : A}<span>${line.name}</span>${line.value ? b2`<b>${line.value}</b>` : A}
+                    </div>`
+    )}
         </div>`;
   }
-  /** A metric's colour by its level, or the score's own. */
+  /** A figure's colour by its level. */
   color(metric, value) {
-    const mark = metric === "score" ? void 0 : level(metric, value, this.limits());
-    return mark ? LEVEL_COLORS[mark] : "var(--sleep-score)";
+    const mark = level(metric, value, this.limits());
+    return mark ? LEVEL_COLORS[mark] : "var(--secondary-text-color)";
   }
   barsOf(days, metric) {
-    return days.map(({ night }) => {
-      const value = metricValue(night, metric);
-      return {
-        value,
-        color: this.color(metric, value)
-      };
+    return days.map(({ date, night }) => {
+      const value = used(night) ? metricValue(night, metric) : void 0;
+      return { date, value, color: this.color(metric, value) };
     });
   }
   goal(metric) {
     const limits = this.limits();
     switch (metric) {
       case "ahi":
-        return { value: limits.ahi_limit, label: this.text("goal.below", { value: this.number(limits.ahi_limit, 0) }) };
+        return { value: limits.ahi_limit, label: this.text("goal.below", { value: this.limit(limits.ahi_limit) }) };
       case "leak":
         return {
           value: limits.leak_limit,
-          label: this.text("goal.below", { value: `${this.number(limits.leak_limit, 0)} L/min` })
+          label: this.text("goal.below", { value: `${this.limit(limits.leak_limit)} L/min` })
         };
       case "usage":
         return {
           value: limits.usage_hours,
-          label: this.text("goal.at_least", { value: `${this.number(limits.usage_hours, 0)} h` })
+          label: this.text("goal.at_least", { value: `${this.limit(limits.usage_hours)} h` })
         };
       default:
         return void 0;
@@ -2066,166 +3759,46 @@ var ResmedMyairSleepCard = class extends i4 {
   }
   /** About five dates under the bars, by the bars' index. */
   dateLabels(dates) {
-    const step2 = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(this.width / 70))));
-    return new Map(dates.flatMap((date, index) => index % step2 === 0 ? [[index, this.dayLabel(date)]] : []));
+    const step = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(this.plot.width / 70))));
+    return new Map(dates.flatMap((date, index) => index % step === 0 ? [[index, this.dayLabel(date)]] : []));
   }
-  // ---- Sizing ----
-  measureSoon() {
-    cancelAnimationFrame(this.frame ?? 0);
-    this.frame = requestAnimationFrame(() => this.measure());
-  }
+  // ---- Measuring ----
   /**
-   * The content's width, then the height. Held to a height, a chart takes the room left from the other parts, at
-   * least its least, and a view of rows scrolls its rows. On automatic rows in a sections view, the card fills whole
-   * rows, the chart taking what that leaves over or, in a view of rows, the room spread between the parts.
+   * What follows the card's size: its padding, the chart's room, and how the segments and the line fit. None changes its
+   * height. Measured in the observer and after a render, not in the next frame, so a resized card is never painted half
+   * settled.
    */
   measure() {
     const card = this.renderRoot.querySelector("ha-card");
-    const inner = card?.querySelector(":scope > .card");
-    if (!card || !inner || !card.clientWidth || !this.config) {
+    if (!card?.offsetWidth || !this.config) {
       return;
     }
-    const style = getComputedStyle(inner);
-    const width = Math.floor(inner.clientWidth - px(style.paddingLeft) - px(style.paddingRight));
-    if (width !== this.width) {
-      this.width = width;
-      return;
+    this.narrow = card.offsetWidth < NARROW_PX;
+    const chart = card.querySelector(".chart");
+    if (chart && (chart.clientWidth !== this.plot.width || chart.clientHeight !== this.plot.height)) {
+      this.plot = { width: chart.clientWidth, height: chart.clientHeight };
     }
-    this.markScrollers(inner);
-    const headroom = this.fitLegend(inner, drawnScale(card));
-    const paired = this.figuresFit(inner, drawnScale(card));
-    if (headroom !== this.headroom || paired !== this.paired) {
-      this.headroom = headroom;
-      this.paired = paired;
-      return;
+    this.trackWidth = card.querySelector(".track")?.clientWidth ?? this.trackWidth;
+    const segments = card.querySelector(".segments");
+    if (segments) {
+      this.segmentsShow = this.fitSegments(segments);
     }
-    const chart = this.chartHeight();
-    const content = this.contentHeight(card, inner);
-    if (content === void 0) {
-      return;
-    }
-    const room = this.heldRoom(card, content);
-    if (room !== void 0) {
-      this.filled = 0;
-      this.heldSpread = chart === void 0 && heldSpare(room, content) > 0;
-      if (chart !== void 0) {
-        const least = this.shape() === "charts" ? 4 * MIN_SMALL_CHART : MIN_CHART;
-        const extra = Math.max(least - chart, this.extra + Math.floor(room - content));
-        this.grow(chart, extra);
+    if (isLine(this.config) && card.querySelector(".look-line")) {
+      const fit = measureLine(card, this.lineFit);
+      if (fit.rest !== this.lineFit.rest) {
+        this.lineFit = fit;
       }
-      return;
     }
-    this.heldSpread = false;
-    const limit = fillLimit(this.config, this.layout, this.minimum());
-    if (!limit) {
-      this.filled = 0;
-      this.grow(chart, 0);
-      return;
-    }
-    const own = content - (chart === void 0 ? 0 : this.extra + 2 * this.gap);
-    const filled = filledHeight(own, this.config, limit);
-    this.filled = filled;
-    this.grow(chart, chart === void 0 ? 0 : spareRoom(filled, own));
-  }
-  /** Marks the part that scrolls, judged at its whole width, or one could keep scrolling only because it already did. */
-  markScrollers(inner) {
-    inner.querySelectorAll(".scroller").forEach((part) => {
-      const scrolled = part.scrollTop;
-      part.classList.remove("scrolls");
-      part.classList.toggle("scrolls", part.scrollHeight - part.clientHeight > 1);
-      if (part.scrollTop !== scrolled) {
-        part.scrollTop = scrolled;
-      }
-    });
-  }
-  /** Makes the scatter's legend as wide as its widest line, which a wrapped one isn't by itself, and returns the room it takes. */
-  fitLegend(inner, scale) {
-    const legend = inner.querySelector(".legend.inside");
-    if (!legend) {
-      return 0;
-    }
-    legend.style.width = "";
-    const entries = [...legend.children].map((entry) => entry.getBoundingClientRect());
-    const width = Math.max(...entries.map((entry) => entry.right)) - Math.min(...entries.map((entry) => entry.left));
-    legend.style.width = `${Math.ceil(width / scale + 2 * LEGEND_PADDING)}px`;
-    return legend.offsetHeight + 2 * NUMBER_GAP;
-  }
-  /** Whether last night's figures fit side by side on one line each, whichever way they are drawn now. */
-  figuresFit(inner, scale) {
-    const widths = [...inner.querySelectorAll(".figure")].map((figure) => {
-      const label = figure.querySelector(".label");
-      const range = document.createRange();
-      range.selectNodeContents(label);
-      const own = (figure.getBoundingClientRect().width - label.getBoundingClientRect().width) / scale;
-      return own + (label.scrollWidth > label.clientWidth ? label.scrollWidth : range.getBoundingClientRect().width / scale);
-    });
-    return widths.length > 0 && 2 * Math.round(Math.max(...widths)) + FIGURE_GAP <= this.width - SCROLLBAR_PX;
   }
   /**
-   * Gives a chart `extra` pixels over its own height, of which the first widen its gaps above and below, up to 20 px
-   * each. The small charts have no gaps of their own and take it all.
+   * What the segments show, from the names' widths, which stay measurable while hidden. The segments are equally wide, so
+   * the widest name decides, and the chosen one's bolder name is counted for every one, so choosing changes nothing.
    */
-  grow(chart, extra) {
-    if (chart === void 0 || this.shape() === "charts") {
-      this.extra = chart === void 0 ? 0 : extra;
-      this.gap = 0;
-      return;
-    }
-    const gap = Math.min(CHART_GAP_PX, Math.max(0, Math.floor(extra / 2)));
-    this.gap = extra > 0 ? gap : 0;
-    this.extra = extra - 2 * this.gap;
-  }
-  /**
-   * The content's height as drawn: from the card's top to the end of its last part, with the card's padding and
-   * border under it. A part that scrolls counts to the end of its content, however far it is scrolled and however
-   * tall it has grown, so a held card knows what it would need.
-   */
-  contentHeight(card, inner) {
-    const parts = [...inner.querySelectorAll(":scope > .part")];
-    const last = parts.at(-1);
-    if (!last) {
-      return void 0;
-    }
-    const scale = drawnScale(card);
-    const gaps = (parts.length - 1) * px(getComputedStyle(inner).rowGap);
-    const heights = parts.reduce((sum, part) => {
-      const style = getComputedStyle(part);
-      return sum + this.partHeight(part, style, scale) + px(style.marginTop) + px(style.marginBottom);
-    }, 0);
-    return heights + gaps + px(getComputedStyle(inner).paddingTop) + px(getComputedStyle(inner).paddingBottom) + px(getComputedStyle(card).borderTopWidth) + px(getComputedStyle(card).borderBottomWidth);
-  }
-  /** A part's height, a part that scrolls to the end of its content rather than its own edge. */
-  partHeight(part, style, scale) {
-    const box = part.getBoundingClientRect();
-    if (!part.classList.contains("scroller")) {
-      return box.height / scale;
-    }
-    const end = Math.max(box.top, ...[...part.children].map((child) => child.getBoundingClientRect().bottom));
-    return (end - box.top) / scale + part.scrollTop + px(style.paddingBottom);
-  }
-  /** The height the card is held to, or undefined while it takes its content's. A card growing up to a limit is held once its content passes it. */
-  heldRoom(card, content) {
-    const config = this.config ?? {};
-    if (this.growsToLimit()) {
-      const limit = Math.max(config.max_height ?? 0, this.minimum());
-      const own = content - (this.chartHeight() === void 0 ? 0 : this.extra + 2 * this.gap);
-      this.held = own > limit ? limit : 0;
-      return this.held || void 0;
-    }
-    this.held = 0;
-    return heightStyle(config, this.layout, this.minimum()) ? card.offsetHeight : void 0;
-  }
-  isHeld() {
-    return this.held > 0 || heightStyle(this.config ?? {}, this.layout, this.minimum()) !== "" && !this.growsToLimit();
-  }
-  growsToLimit() {
-    const config = this.config ?? {};
-    return heightMode(config) === "max" && heightStyle(config, this.layout, this.minimum()).startsWith("max-height");
-  }
-  cardStyle() {
-    const gap = this.gap ? `--sleep-gap: ${this.gap}px` : "";
-    const height = this.held ? `height: ${this.held}px` : filledStyle(this.config ?? {}, this.layout, this.minimum(), this.filled);
-    return [height, gap].filter(Boolean).join("; ");
+  fitSegments(segments) {
+    const names = [...segments.querySelectorAll(".segment-name")].map((name) => name.scrollWidth);
+    const room = segments.clientWidth / names.length - SEGMENT.padding;
+    const widest = Math.max(...names) * SEGMENT.bold;
+    return widest + SEGMENT.icon <= room ? "both" : widest <= room ? "names" : "icons";
   }
   // ---- Formats ----
   zone() {
@@ -2236,26 +3809,21 @@ var ResmedMyairSleepCard = class extends i4 {
       /* @__PURE__ */ new Date()
     );
   }
-  /** A time as hours from the night's evening midnight, so the next morning's 07:15 is 31.25. */
-  hourOfNight(iso, date) {
-    const parts = new Intl.DateTimeFormat("en-CA", {
+  /** A limit with the decimals it was set with, two at the most. */
+  limit(value) {
+    const decimals = [0, 1].find((count) => Number(value.toFixed(count)) === value) ?? 2;
+    return this.number(value, decimals);
+  }
+  /** A time by the profile's clock. "system" follows the browser's own locale, as Home Assistant itself does. */
+  time(iso) {
+    const format = this.hass?.locale?.time_format;
+    const hourCycle = format === "12" ? "h12" : format === "24" ? "h23" : format === "system" ? new Intl.DateTimeFormat(void 0, { hour: "numeric" }).resolvedOptions().hourCycle : void 0;
+    return new Intl.DateTimeFormat(this.language(), {
       timeZone: this.zone(),
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
       hour: "2-digit",
       minute: "2-digit",
-      hourCycle: "h23"
-    }).formatToParts(new Date(iso));
-    const part = (type) => parts.find((entry) => entry.type === type)?.value ?? "0";
-    const day = `${part("year")}-${part("month")}-${part("day")}`;
-    const hour = Number(part("hour")) + Number(part("minute")) / 60;
-    return day > date ? hour + 24 : hour;
-  }
-  time(iso) {
-    return new Intl.DateTimeFormat(this.language(), { timeZone: this.zone(), hour: "2-digit", minute: "2-digit" }).format(
-      new Date(iso)
-    );
+      hourCycle
+    }).format(new Date(iso));
   }
   dayLabel(date) {
     return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", day: "numeric", month: "numeric" }).format(
@@ -2284,9 +3852,12 @@ var ResmedMyairSleepCard = class extends i4 {
     return this.text("common.duration", { hours: String(Math.floor(minutes / 60)), minutes: String(minutes % 60).padStart(2, "0") });
   }
   value(metric, value) {
+    if (value === void 0) {
+      return "\u2013";
+    }
     switch (metric) {
       case "usage":
-        return value === void 0 ? "\u2013" : this.duration(Math.round(value * 60));
+        return this.duration(Math.round(value * 60));
       case "leak":
         return `${this.number(value, 1)} L/min`;
       case "score":
@@ -2304,9 +3875,6 @@ var ResmedMyairSleepCard = class extends i4 {
     const unit = id ? this.hass?.states[id]?.attributes.unit_of_measurement : void 0;
     return typeof unit === "string" ? unit : "\xB0C";
   }
-  message(text) {
-    return b2`<ha-card><div class="card message">${text}</div></ha-card>`;
-  }
   text(key, replacements = {}) {
     let text = translate(this.language(), key);
     for (const [name, value] of Object.entries(replacements)) {
@@ -2317,450 +3885,8 @@ var ResmedMyairSleepCard = class extends i4 {
   language() {
     return this.hass?.locale?.language ?? this.hass?.language ?? browserLanguage();
   }
-  static get styles() {
-    return [
-      fadeStyles,
-      i`
-                /* As tall as a sections view's grid rows make its cell, which a card held by them fills. */
-                :host {
-                    display: block;
-                    height: 100%;
-                    --sleep-good: var(--sleep-good-color, var(--success-color, #4caf50));
-                    --sleep-high: var(--sleep-high-color, var(--warning-color, #ff9800));
-                    --sleep-bad: var(--sleep-bad-color, var(--error-color, #db4437));
-                    --sleep-score: var(--sleep-score-color, var(--primary-color, #03a9f4));
-                    --sleep-temperature: var(--sleep-temperature-color, #9c6ade);
-                    --sleep-humidity: var(--sleep-humidity-color, var(--info-color, #039be5));
-                    --plot-ground: color-mix(in srgb, var(--secondary-text-color) 6%, transparent);
-                    --plot-border: color-mix(in srgb, var(--secondary-text-color) 22%, transparent);
-                    --plot-grid: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
-                    --plot-radius: 7px;
-                }
-                ha-card {
-                    height: 100%;
-                    overflow: hidden;
-                    transition: none;
-                    box-sizing: border-box;
-                    display: flex;
-                    flex-direction: column;
-                    container-type: inline-size;
-                    position: relative;
-                }
-                .card {
-                    display: flex;
-                    flex-direction: column;
-                    flex: 1 0 auto;
-                    gap: 12px;
-                    box-sizing: border-box;
-                    padding: 16px;
-                    min-height: 0;
-                }
-                ha-card.spread .card {
-                    justify-content: space-between;
-                }
-                ha-card.held .card {
-                    flex: 1 1 0;
-                }
-                ha-card.held .scroller {
-                    flex: 1 1 0;
-                    min-height: 0;
-                    overflow-y: auto;
-                    scrollbar-width: thin;
-                }
-                /* Room between the content and the scrollbar, only where there is one, which markScrollers marks. */
-                ha-card.held .scroller.scrolls:not(.scroll-hidden) {
-                    padding-inline-end: 6px;
-                    scrollbar-gutter: stable;
-                }
-                ha-card.held.spread .scroller {
-                    flex: none;
-                }
-                .chart {
-                    margin: var(--sleep-gap, 0px) 0;
-                }
-                .message,
-                .muted {
-                    color: var(--secondary-text-color);
-                }
-                .message {
-                    padding: 16px;
-                }
-                .head {
-                    display: flex;
-                    align-items: baseline;
-                    gap: 8px;
-                    flex-wrap: wrap;
-                }
-                .title {
-                    font-size: 16px;
-                    font-weight: 500;
-                    flex: 1 1 auto;
-                }
-                .aside {
-                    display: flex;
-                    align-items: baseline;
-                    gap: 8px;
-                    color: var(--secondary-text-color);
-                    font-size: 12px;
-                }
-                .score {
-                    font-weight: 600;
-                    font-size: 12px;
-                }
-                .chips {
-                    display: flex;
-                    gap: 6px;
-                    flex-wrap: wrap;
-                }
-                .chip {
-                    font: inherit;
-                    font-size: 12px;
-                    line-height: 18px;
-                    border: 1px solid var(--divider-color);
-                    background: none;
-                    color: var(--primary-text-color);
-                    border-radius: 999px;
-                    padding: 3px 10px;
-                    cursor: pointer;
-                }
-                .chip.on {
-                    border-color: var(--primary-color);
-                    color: var(--primary-color);
-                    background: color-mix(in srgb, var(--primary-color) 12%, transparent);
-                }
-                .chip:focus-visible {
-                    outline: 2px solid var(--primary-color);
-                    outline-offset: 1px;
-                }
-                @media (hover: hover) {
-                    .chip:not(.on):hover {
-                        border-color: var(--secondary-text-color);
-                    }
-                    .legend button:hover {
-                        color: var(--primary-text-color);
-                    }
-                }
-                .plot {
-                    position: relative;
-                    box-sizing: border-box;
-                    overflow: hidden;
-                    border: 1px solid var(--plot-border);
-                    border-radius: var(--plot-radius);
-                    background: var(--plot-ground);
-                }
-                .plot .dots {
-                    position: absolute;
-                    inset: 0;
-                }
-                /* Each number is under its line, over the bars. */
-                .number {
-                    position: absolute;
-                    left: 3px;
-                    padding: 0 4px;
-                    border-radius: 3px;
-                    font-size: 10.5px;
-                    line-height: 15px;
-                    font-variant-numeric: tabular-nums;
-                    white-space: nowrap;
-                    pointer-events: none;
-                    color: var(--secondary-text-color);
-                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 70%, transparent);
-                }
-                .number.right {
-                    left: auto;
-                    right: 3px;
-                }
-                .number.goal-label {
-                    color: var(--sleep-high);
-                    font-weight: 500;
-                }
-                svg {
-                    display: block;
-                    overflow: visible;
-                    font-family: inherit;
-                }
-                svg text {
-                    font-size: 10px;
-                    fill: var(--secondary-text-color);
-                }
-                svg .grid {
-                    stroke: var(--plot-grid);
-                }
-                svg .night {
-                    fill: var(--plot-ground);
-                    stroke: var(--plot-border);
-                }
-                svg .goal {
-                    stroke: var(--sleep-high);
-                    stroke-width: 1.2;
-                }
-                svg .hit {
-                    fill: transparent;
-                }
-                svg .hover {
-                    fill: var(--primary-text-color);
-                    fill-opacity: 0.1;
-                }
-                svg .halo {
-                    fill: none;
-                    stroke: var(--ha-card-background, var(--card-background-color));
-                    stroke-width: 6px;
-                    stroke-linejoin: round;
-                    stroke-opacity: 0.85;
-                }
-                svg .dot {
-                    stroke: var(--ha-card-background, var(--card-background-color));
-                    stroke-width: 1.2px;
-                }
-                .tip {
-                    position: absolute;
-                    z-index: 1;
-                    pointer-events: none;
-                    padding: 6px 10px;
-                    border: 1px solid var(--divider-color);
-                    border-radius: 8px;
-                    background: var(--ha-card-background, var(--card-background-color));
-                    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-                    font-size: 12px;
-                    line-height: 1.5;
-                    white-space: nowrap;
-                    color: var(--primary-text-color);
-                }
-                .tip-date {
-                    font-weight: 500;
-                }
-                .tip-row {
-                    display: flex;
-                    align-items: center;
-                    gap: 6px;
-                }
-                .tip-dot {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 50%;
-                }
-                .tip-value {
-                    margin-left: auto;
-                    padding-left: 12px;
-                    font-variant-numeric: tabular-nums;
-                }
-                svg .session {
-                    fill: color-mix(in srgb, var(--sleep-score) 35%, transparent);
-                    stroke: var(--sleep-score);
-                }
-                svg .session-label {
-                    font-size: 11px;
-                    fill: var(--primary-text-color);
-                }
-                .parts {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 4px 14px;
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
-                }
-                .parts b {
-                    color: var(--primary-text-color);
-                    font-weight: 600;
-                }
-                .figures {
-                    display: grid;
-                    grid-template-columns: minmax(0, 1fr);
-                    column-gap: 18px;
-                }
-                .figures.paired {
-                    grid-template-columns: repeat(2, minmax(0, 1fr));
-                }
-                .figure {
-                    display: flex;
-                    align-items: center;
-                    gap: 10px;
-                    padding: 7px 0;
-                    border-bottom: 1px solid var(--divider-color);
-                    font-size: 14px;
-                }
-                .figure ha-icon {
-                    color: var(--state-icon-color);
-                    --mdc-icon-size: 18px;
-                }
-                .figure .label {
-                    flex: 1 1 auto;
-                    min-width: 0;
-                    overflow: hidden;
-                    text-overflow: ellipsis;
-                    white-space: nowrap;
-                }
-                .figure .value {
-                    font-weight: 600;
-                    white-space: nowrap;
-                }
-                .dot {
-                    display: inline-block;
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 50%;
-                    margin-left: 6px;
-                }
-                .small-label {
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
-                    margin-bottom: 2px;
-                }
-                .months {
-                    display: grid;
-                    grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-                    gap: 8px;
-                }
-                .month {
-                    padding: 6px;
-                    border-radius: var(--plot-radius);
-                    background: var(--plot-ground);
-                }
-                .month-name {
-                    font-size: 12px;
-                    color: var(--secondary-text-color);
-                    margin-bottom: 6px;
-                    text-align: center;
-                }
-                .month .grid {
-                    display: grid;
-                    grid-template-columns: repeat(7, minmax(0, 1fr));
-                    gap: 2px;
-                }
-                .weekdays {
-                    margin-bottom: 3px;
-                    border-radius: 4px;
-                    line-height: 16px;
-                    background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
-                }
-                .weekday {
-                    font-size: 10px;
-                    color: var(--secondary-text-color);
-                    text-align: center;
-                }
-                .day {
-                    aspect-ratio: 1;
-                    border-radius: 4px;
-                    font-size: 9px;
-                    display: flex;
-                    align-items: flex-end;
-                    justify-content: flex-end;
-                    padding: 2px;
-                    box-sizing: border-box;
-                    background: color-mix(in srgb, var(--divider-color) 60%, transparent);
-                    color: var(--primary-text-color);
-                }
-                .day.good {
-                    background: color-mix(in srgb, var(--sleep-good) 55%, transparent);
-                }
-                .day.high {
-                    background: color-mix(in srgb, var(--sleep-high) 60%, transparent);
-                }
-                .day.bad {
-                    background: color-mix(in srgb, var(--sleep-bad) 65%, transparent);
-                }
-                .day.unused {
-                    background: color-mix(in srgb, var(--sleep-bad) 12%, transparent);
-                }
-                .day.outside {
-                    background: none;
-                }
-                .legend {
-                    display: flex;
-                    flex-wrap: wrap;
-                    gap: 4px 12px;
-                    font-size: 11px;
-                    color: var(--secondary-text-color);
-                }
-                /* Over the chart, whose dots stay under it. */
-                .legend.inside {
-                    position: absolute;
-                    top: 3px;
-                    right: 3px;
-                    max-width: calc(100% - 6px);
-                    box-sizing: border-box;
-                    gap: 0 10px;
-                    padding: 0 6px;
-                    border-radius: 3px;
-                    line-height: 18px;
-                    background: color-mix(in srgb, var(--ha-card-background, var(--card-background-color)) 80%, transparent);
-                }
-                .legend button {
-                    all: unset;
-                    cursor: pointer;
-                }
-                .legend button:focus-visible {
-                    outline: 2px solid var(--primary-color);
-                    outline-offset: 2px;
-                    border-radius: 4px;
-                }
-                .legend button.off {
-                    opacity: 0.45;
-                    text-decoration: line-through;
-                }
-                .legend > ::before {
-                    content: "";
-                    display: inline-block;
-                    width: 9px;
-                    height: 9px;
-                    border-radius: 3px;
-                    margin-right: 5px;
-                    vertical-align: -1px;
-                }
-                .legend .good::before {
-                    background: var(--sleep-good);
-                }
-                .legend .high::before {
-                    background: var(--sleep-high);
-                }
-                .legend .bad::before {
-                    background: var(--sleep-bad);
-                }
-                .legend .unused::before {
-                    background: color-mix(in srgb, var(--sleep-bad) 25%, transparent);
-                }
-                .bins-head,
-                .bin {
-                    display: grid;
-                    grid-template-columns: 78px 1fr auto;
-                    gap: 8px;
-                    align-items: center;
-                }
-                .bins-head {
-                    font-size: 11px;
-                    color: var(--secondary-text-color);
-                }
-                .bin {
-                    font-size: 13px;
-                    padding: 4px 0;
-                }
-                .track {
-                    height: 14px;
-                    background: var(--plot-ground);
-                    /* The border, as a shadow so the fill covers it. */
-                    box-shadow: inset 0 0 0 1px var(--plot-border);
-                    border-radius: 5px;
-                    overflow: hidden;
-                }
-                .fill {
-                    display: block;
-                    height: 100%;
-                    border-radius: 5px;
-                    opacity: 0.85;
-                }
-                .figure-value {
-                    font-weight: 600;
-                    white-space: nowrap;
-                }
-                .empty {
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-            `
-    ];
-  }
 };
+ResmedMyairSleepCard.styles = cardStyles;
 __decorateClass([
   n4({ attribute: false })
 ], ResmedMyairSleepCard.prototype, "hass", 2);
@@ -2781,33 +3907,24 @@ __decorateClass([
 ], ResmedMyairSleepCard.prototype, "picked", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "width", 2);
+], ResmedMyairSleepCard.prototype, "narrow", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "extra", 2);
+], ResmedMyairSleepCard.prototype, "plot", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "gap", 2);
+], ResmedMyairSleepCard.prototype, "trackWidth", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "filled", 2);
+], ResmedMyairSleepCard.prototype, "segmentsShow", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "held", 2);
+], ResmedMyairSleepCard.prototype, "lineFit", 2);
 __decorateClass([
   r5()
-], ResmedMyairSleepCard.prototype, "heldSpread", 2);
-__decorateClass([
-  r5()
-], ResmedMyairSleepCard.prototype, "headroom", 2);
-__decorateClass([
-  r5()
-], ResmedMyairSleepCard.prototype, "paired", 2);
-__decorateClass([
-  r5()
-], ResmedMyairSleepCard.prototype, "hovered", 2);
-function px(value) {
-  return Number.parseFloat(value) || 0;
+], ResmedMyairSleepCard.prototype, "tip", 2);
+function withoutEmpty(config) {
+  return Object.fromEntries(Object.entries(config).filter(([, value]) => value !== null));
 }
 if (!customElements.get("resmed-myair-sleep-card")) {
   console.info(

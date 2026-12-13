@@ -5,8 +5,8 @@ temperature and humidity over the night's session.
 
 [![GitHub Release][releases-shield]][releases] [![GitHub Release Date][release-date-shield]][releases] [![Downloads][downloads-shield]][releases] [![Marketplace][marketplace-shield]][marketplace] [![License][license-shield]](LICENSE)
 
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/dashboard-light.png#gh-light-mode-only" width="1280" alt="A dashboard of the sleep card's views. Last night's session from just after midnight to half past six with 94 points, AHI 3.8, 6 h 27 min of use and the bedroom at 20.5 °C. The nights since July as AHI bars under a purple line of the bedroom's temperature, cooling into autumn. Half a year of AHI, usage, leak and the score as four small charts. The calendar of October back to July coloured by AHI, with 77 % of the last 30 nights kept. The average AHI rising from 2.7 to 4.1 as the bedroom warms from 20 to 24 °C">
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/dashboard-dark.png#gh-dark-mode-only" width="1280" alt="A dashboard of the sleep card's views. Last night's session from just after midnight to half past six with 94 points, AHI 3.8, 6 h 27 min of use and the bedroom at 20.5 °C. The nights since July as AHI bars under a purple line of the bedroom's temperature, cooling into autumn. Half a year of AHI, usage, leak and the score as four small charts. The calendar of October back to July coloured by AHI, with 77 % of the last 30 nights kept. The average AHI rising from 2.7 to 4.1 as the bedroom warms from 20 to 24 °C">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/dashboard-light.png#gh-light-mode-only" width="1280" alt="A dashboard of the sleep card's views. Last night with a score of 94 in a green ring, the session from just after midnight to half past six, AHI 3.8, 6 h 27 min of use and the bedroom at 20.5 °C. The nights since July as AHI bars under a purple line of the bedroom's temperature, cooling into autumn. Half a year of AHI, usage, leak and the score as four small charts. The calendar of October back to July coloured by usage, with 77 % of the last 30 nights kept. The average AHI rising from 2.7 to 4.1 as the bedroom warms from 20 to 24 °C, and the same nights as dots coloured by the mask leak">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/dashboard-dark.png#gh-dark-mode-only" width="1280" alt="A dashboard of the sleep card's views. Last night with a score of 94 in a green ring, the session from just after midnight to half past six, AHI 3.8, 6 h 27 min of use and the bedroom at 20.5 °C. The nights since July as AHI bars under a purple line of the bedroom's temperature, cooling into autumn. Half a year of AHI, usage, leak and the score as four small charts. The calendar of October back to July coloured by usage, with 77 % of the last 30 nights kept. The average AHI rising from 2.7 to 4.1 as the bedroom warms from 20 to 24 °C, and the same nights as dots coloured by the mask leak">
 
 ## What is it?
 
@@ -140,30 +140,36 @@ sensor is any of the machine's sensors. It answers `{"nights": [...]}`, oldest f
 ## Sleep card
 
 <p>
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-last-night-light.png#gh-light-mode-only" width="400" alt="Last night's session on a timeline from 20 to 12, from 12:07 AM to 06:34 AM, with 94 points, the score's parts under it, and AHI 3.8, 6 h 27 min of use and a leak of 14.4 L/min each with a green dot, one mask on/off and the bedroom at 20.5 °C and 45 %">
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-last-night-dark.png#gh-dark-mode-only" width="400" alt="Last night's session on a timeline from 20 to 12, from 12:07 AM to 06:34 AM, with 94 points, the score's parts under it, and AHI 3.8, 6 h 27 min of use and a leak of 14.4 L/min each with a green dot, one mask on/off and the bedroom at 20.5 °C and 45 %">
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-nights-light.png#gh-light-mode-only" width="400" alt="Three months of nights as AHI bars, mostly green below the limit of 5 with a few orange and one red, under a purple line of the bedroom's temperature cooling from about 23 to 20 degrees">
-<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-nights-dark.png#gh-dark-mode-only" width="400" alt="Three months of nights as AHI bars, mostly green below the limit of 5 with a few orange and one red, under a purple line of the bedroom's temperature cooling from about 23 to 20 degrees">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-last-night-light.png#gh-light-mode-only" width="400" alt="Last night with a score of 94 in a green ring, beside it the session on a timeline from 20 to 12, from 12:07 AM to 06:34 AM, and under them six tiles with AHI 3.8, 6 h 27 min of use, a leak of 14.4 L/min and one mask on/off, each with its points of the score, and the bedroom at 20.5 °C and 45 %">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-last-night-dark.png#gh-dark-mode-only" width="400" alt="Last night with a score of 94 in a green ring, beside it the session on a timeline from 20 to 12, from 12:07 AM to 06:34 AM, and under them six tiles with AHI 3.8, 6 h 27 min of use, a leak of 14.4 L/min and one mask on/off, each with its points of the score, and the bedroom at 20.5 °C and 45 %">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-nights-light.png#gh-light-mode-only" width="400" alt="A control to choose between AHI, usage, leak and score, and three months of nights as AHI bars, mostly green below the limit of 5 with a few orange and one red, under a purple line of the bedroom's temperature cooling from about 23 to 20 degrees">
+<img src="https://raw.githubusercontent.com/jesmak/resmed_myair_sleep/main/docs/images/sleep-nights-dark.png#gh-dark-mode-only" width="400" alt="A control to choose between AHI, usage, leak and score, and three months of nights as AHI bars, mostly green below the limit of 5 with a few orange and one red, under a purple line of the bedroom's temperature cooling from about 23 to 20 degrees">
 </p>
 
 The integration comes with a dashboard card for one machine, with three views to choose from.
 
-- **Last night** shows the newest night the machine was used. The session is a bar on the night from 20:00 to noon,
-  under it the sleep score's parts, and then the night's AHI, usage, mask leak, mask on/off and the bedroom's
-  temperature and humidity. A dot beside AHI, usage and leak tells whether the value is within its limit.
-- **The nights** shows the nights of the last `days` days. They can be drawn as bars of one
-  figure, with a line of the bedroom's temperature or humidity over them, as four small charts of AHI, usage, leak and
-  the score, or as a calendar coloured by one figure, its newest month first, with the 30-day compliance at the top.
+- **Last night** shows the newest night the machine was used. The sleep score is a ring, beside it the session is a bar
+  on the night from 20:00 to noon, and under them are the night's AHI, usage, mask leak, mask on/off and the bedroom's
+  temperature and humidity. AHI, usage and leak take their level's colour when they are outside their limits, and the
+  first four have their part of the score. A click on a figure opens its sensor. With `night_arrows` the card can be
+  stepped to earlier nights, and with `layout: line` it is one row that opens the whole card in a dialog.
+- **The nights** shows the figures chosen with `metrics`. One at a time, each is bars with a line of the bedroom's
+  temperature or humidity over them, or a calendar, its newest month first, with the 30-day compliance at the top. All
+  at once, each is a small chart of bars.
 - **Sleep and the room** shows how AHI goes with the bedroom's temperature or humidity over the nights that have them.
   It can be drawn as the average AHI for each degree or each 5 % of humidity, or as a dot for each night, coloured by
-  its mask leak. Clicking a colour in the dots' legend hides the nights of that colour, and clicking it again shows
+  its mask leak, or grey when the night has none. Clicking a colour in the dots' legend hides the nights of that colour, and clicking it again shows
   them.
 
-A night with no use, or no data at all, counts as unused. The colours follow the limits. AHI is good below
-`ahi_limit`, high from it and bad from twice it. Leak is good below `leak_limit` and bad from 5/3 of
-it. Usage is good from `usage_hours` and bad at zero. The score is good from 80 and high from 60.
+A night with no use, or no data at all, counts as unused. The colours follow the limits, and each chart's legend shows
+them. AHI is good below `ahi_limit`, high from it and bad over twice it. Leak is good below `leak_limit` and bad over 5/3
+of it. Usage is good from `usage_hours` and bad at zero. The score is good from 80 and high from 60.
 
-The chips on the card switch the figure, the line or the room for the moment, without changing the card's options.
+A night whose AHI or leak is over ten times its limit is left out of the bars' scale, so that one night doesn't flatten
+the others. Its bar is drawn to the top with a break and an arrow, and its tooltip has the real value.
+
+What is chosen on the card, such as the figure, the line or an earlier night, holds for the moment and doesn't change the
+card's options.
 
 The card asks the integration for the stored nights, so it shows every night, not only what the recorder has kept.
 The integration serves the card itself and adds it to the dashboards' resources when it starts, so the card is always
@@ -173,40 +179,77 @@ and the log says which line to add, change or remove.
 ### Card options
 
 The card has a visual editor. Add **ResMed myAir Sleep** from the card picker and choose any of the machine's sensors.
-The options can also be written by hand, and `height_mode`, `height` and `max_height` only by hand. In a sections view
-the layout tab sets the card's height. They are for where there is no layout tab, such as a masonry or panel view, or a
-stack or other card the card is inside, even in a sections view.
+The options can also be written by hand, and `rows` and `height` only by hand.
 
-| Name               | Type   | Description                                                                                                                                                                                                                                                                                                                | Default                                                                         |
-| ------------------ | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `type`             | string | `custom:resmed-myair-sleep-card`                                                                                                                                                                                                                                                                                           | required                                                                        |
-| `entity`           | string | Any of the machine's sensors                                                                                                                                                                                                                                                                                               | required                                                                        |
-| `view`             | string | `last_night`, `nights` or `room`                                                                                                                                                                                                                                                                                           | `last_night`                                                                    |
-| `nights_chart`     | string | How `nights` is drawn. `bars`, `charts` for the four small charts, or `calendar`                                                                                                                                                                                                                                           | `bars`                                                                          |
-| `metric`           | string | The figure the bars and the calendar show first. `ahi`, `usage`, `leak` or `score`                                                                                                                                                                                                                                         | `ahi`                                                                           |
-| `room_line`        | string | The line over the bars. `temperature`, `humidity` or `none`                                                                                                                                                                                                                                                                | `temperature`                                                                   |
-| `room_chart`       | string | How `room` is drawn. `bins` for the average AHI by range, or `scatter` for a dot per night                                                                                                                                                                                                                                 | `bins`                                                                          |
-| `room`             | string | What `room` shows first. `temperature` or `humidity`                                                                                                                                                                                                                                                                       | `temperature`                                                                   |
-| `days`             | number | How many days back `nights` and `room` reach, from 7 to 3650                                                                                                                                                                                                                                                               | `90`                                                                            |
-| `ahi_limit`        | number | The AHI below which a night is good                                                                                                                                                                                                                                                                                        | `5`                                                                             |
-| `leak_limit`       | number | The mask leak in L/min below which a night is good                                                                                                                                                                                                                                                                         | `24`                                                                            |
-| `usage_hours`      | number | The hours of use from which a night is good, and which the compliance counts                                                                                                                                                                                                                                               | `4`                                                                             |
-| `height_mode`      | string | How tall the card is. `auto` fits its content, `fixed` keeps it at `height`, `max` lets it grow up to `max_height`. In `fixed` and `max` last night's figures, the calendar and the room's ranges scroll, while a chart shrinks to fit. A height in grid rows, set in the layout tab of a sections view, is used instead   | `fixed` when `height` is set, `max` when only `max_height` is, otherwise `auto` |
-| `height`           | number | The card's height in pixels, for `fixed`                                                                                                                                                                                                                                                                                   |                                                                                 |
-| `max_height`       | number | The card's greatest height in pixels, for `max`                                                                                                                                                                                                                                                                            |                                                                                 |
-| `scroll_indicator` | string | How a part that scrolls in a card held to a height shows that there is more. `both` fades the edges where it runs on and shows a thin scrollbar, `fade` only fades the edges, `scrollbar` only shows the scrollbar                                                                                                         | `both`                                                                          |
-| `row_step`         | string | How the card rounds its height on automatic rows in a sections view, with `height_mode` `auto` or `max`. `full` rounds it up to whole rows, so the cards under it stay on the rows. `half` rounds it up to half rows, which saves space but can leave the cards under it half a row off the rows of the sections beside it | `full`                                                                          |
+| Name          | Type   | Description                                                                                                   | Default             |
+| ------------- | ------ | ------------------------------------------------------------------------------------------------------------- | ------------------- |
+| `type`        | string | `custom:resmed-myair-sleep-card`                                                                              | required            |
+| `entity`      | string | Any of the machine's sensors                                                                                  | required            |
+| `view`        | string | `last_night`, `nights` or `room`                                                                              | `last_night`        |
+| `title`       | string | The card's title. A space hides it                                                                            | the view's name     |
+| `icon`        | string | An icon before the title                                                                                      | none                |
+| `ahi_limit`   | number | The AHI below which a night is good                                                                           | `5`                 |
+| `leak_limit`  | number | The mask leak in L/min below which a night is good                                                            | `24`                |
+| `usage_hours` | number | The hours of use from which a night is good, and which the compliance counts                                  | `4`                 |
+| `rows`        | number | The card's height in rows of a sections view, where there is no layout tab, such as a masonry view or a stack | see [Sizes](#sizes) |
+| `height`      | number | The card's height in pixels, for a dashboard fitted by the pixel such as a kiosk. Not in the line layout      |                     |
+
+With `view: last_night`:
+
+| Name                | Type    | Description                                                                                            | Default             |
+| ------------------- | ------- | ------------------------------------------------------------------------------------------------------ | ------------------- |
+| `layout`            | string  | `full`, or `line` for one row with the score, the usage, AHI and the leak                              | `full`              |
+| `night_arrows`      | boolean | Arrows beside the date that step to earlier nights. Nights without use are skipped                     | `false`             |
+| `tap_action`        | object  | What tapping the score or a figure does, as for Home Assistant's own cards, on the figure's own sensor | `action: more-info` |
+| `hold_action`       | object  | What holding one does                                                                                  | none                |
+| `double_tap_action` | object  | What a double tap on one does                                                                          | none                |
+
+With `view: nights`:
+
+| Name             | Type   | Description                                                                                               | Default           |
+| ---------------- | ------ | --------------------------------------------------------------------------------------------------------- | ----------------- |
+| `metrics`        | list   | The figures the card has, any of `ahi`, `usage`, `leak` and `score`. With one, its name is the title      | all four          |
+| `metrics_layout` | string | How several figures are shown. `chooser` for one at a time, or `charts` for all of them as small charts   | `chooser`         |
+| `metric`         | string | The figure shown first                                                                                    | the first of them |
+| `calendars`      | list   | The figures shown as a calendar instead of bars. The small charts are always bars                         | none              |
+| `room_line`      | string | The line over the bars. `temperature`, `humidity` or `none`                                               | `temperature`     |
+| `days`           | number | How many days back the bars reach                                                                         | `90`              |
+| `calendar_days`  | number | How many days back the calendar reaches                                                                   | `360`             |
+| `list_rows`      | number | The calendar's height in rows of a sections view while the card has its own height. Earlier months scroll | `3`               |
+
+With `view: room`:
+
+| Name         | Type   | Description                                                                                                    | Default           |
+| ------------ | ------ | -------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `room_chart` | string | `bins` for the average AHI by range, or `scatter` for a dot per night                                          | `bins`            |
+| `rooms`      | list   | What the card has, `temperature`, `humidity` or both                                                           | both              |
+| `room`       | string | What is shown first                                                                                            | the first of them |
+| `days`       | number | How many days back the nights are taken from                                                                   | `90`              |
+| `list_rows`  | number | The ranges' greatest height in rows of a sections view while the card follows its content. More of them scroll | `3`               |
 
 ### Sizes
 
-In a sections view the card is the section's full width by default, and can be made as narrow as 6 columns. On
-automatic rows it ends on whole rows, or on half rows with `row_step: half`, and a chart takes the room left over. Room
-a chart gets beyond its own height first widens its gaps to the parts above and below it, by up to 20 px each, and the
-chart grows by the rest. The same goes for a card held taller than its content.
+In a sections view the card takes the section's full width and whole rows. Left to itself, its height depends on the view
+and its options:
 
-Held lower than its content needs, a chart shrinks down to 90 px, and the small charts down to 40 px each. The rows of
-last night, the room's ranges and the calendar scroll instead. Each view
-has its least height, which the card doesn't go below.
+| What is shown                                 | Rows    | Least rows |
+| --------------------------------------------- | ------- | ---------- |
+| Last night                                    | 5       | 4          |
+| Last night as a line                          | 1       | 1          |
+| The nights, with several figures as bars      | 5       | 4          |
+| The nights, with one figure as bars           | 4       | 3          |
+| The nights, with a calendar among the figures | 6       | 4          |
+| The nights, with one figure as a calendar     | 5       | 3          |
+| The nights, as 4, 3 or 2 small charts         | 7, 5, 4 | 6, 5, 4    |
+| Sleep and the room, as dots                   | 4       | 4          |
+| Sleep and the room, as ranges                 | 3 to 6  | 3          |
+
+A card that can show several figures is as tall for each, so choosing another moves nothing below it. The ranges' height
+follows how many there are, up to `list_rows`. As dots of one value alone, the room can be held to 3 rows.
+
+The height can be set in the layout tab, or with `rows` or `height` where there is none. The charts and the calendar
+take what the other parts leave. At 4 rows last night's parts of the score go to the corners of the figures, and the
+room's lowest and highest values are left out. A height below the least is raised to it.
 
 ## Examples
 
@@ -230,13 +273,30 @@ sections:
       - type: custom:resmed-myair-sleep-card
         entity: sensor.airsense_11_autoset_ahi
         view: nights
-        nights_chart: calendar
-        days: 180
+        metrics:
+          - ahi
+        calendars:
+          - ahi
+        calendar_days: 180
       - type: custom:resmed-myair-sleep-card
         entity: sensor.airsense_11_autoset_ahi
         view: room
         room_chart: scatter
 ```
+
+## Upgrading from 1.x
+
+The sensors, the stored nights and the integration's settings carry over. Only the card's options changed. A card with
+an option that is gone shows an error that names it until it is removed.
+
+- **`nights_chart: calendar`** becomes `calendars`, a list of the figures to show as a calendar. A calendar's length is
+  now `calendar_days`, not `days`.
+- **`nights_chart: charts`** becomes `metrics_layout: charts`, and `nights_chart: bars` is the default.
+- **`height_mode`, `max_height`, `row_step` and `scroll_indicator`** are gone. A card held by `height_mode: fixed` keeps
+  its `height`, or better, gets its rows from the layout tab, or from `rows` where there is none. In place of
+  `max_height`, `list_rows` sets the height of the calendar and the ranges in rows.
+
+The card is now always the section's full width. Last night's height is 5 rows by itself, and 4 at the least.
 
 ## Data
 

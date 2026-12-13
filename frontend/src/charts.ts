@@ -1,18 +1,28 @@
-/** The card's charts, drawn as SVG at the width they are given. A bar chart's nights are hover columns for the card's tooltip, the scatter's dots carry theirs. */
+/**
+ * The card's charts, drawn as SVG at the size they are given. What has a tooltip is a `hit` with its night's date, which the
+ * card reads under the pointer.
+ */
 import { html, nothing, svg } from "lit";
 import type { SVGTemplateResult, TemplateResult } from "lit";
 
-/** The room the x axis's labels take under a chart, and the chart's border on both sides. */
-export const AXIS = 18;
+import { AXIS } from "./size";
+
+/** The chart's border on both sides. */
 const BORDER = 2;
 /** A number on a chart, and its gap to its line and to the chart's edge. */
 const NUMBER_HEIGHT = 15;
-export const NUMBER_GAP = 3;
+const NUMBER_GAP = 3;
 /** A label whose place is nearer than this to an axis's end is anchored to that end instead of centred. */
 const LABEL_HALF = 18;
 /** The room the scatter's dots leave to the numbers on the left, and to the right edge. */
 const NUMBERS = 34;
 const EDGE = 10;
+/** The room a legend takes from a chart's top, with the gap around it. */
+const LEGEND = 24;
+/** The most of a chart's height kept clear for its legend. A lower chart has it over what it draws. */
+const LEGEND_SHARE = 0.3;
+
+const legendRoom = (plot: number): number => Math.min(LEGEND, plot * LEGEND_SHARE);
 
 /** A label on an axis, kept inside its ends. */
 function axisLabel(x: number, width: number, y: number, label: string): SVGTemplateResult {
@@ -21,21 +31,26 @@ function axisLabel(x: number, width: number, y: number, label: string): SVGTempl
 }
 
 /** A scale's number under its line. */
-const numberAt = (y: number, label: string): TemplateResult => html`<span class="number" style="top: ${y + NUMBER_GAP}px">${label}</span>`;
+const numberAt = (y: number, label: string): TemplateResult =>
+    html`<span class="look-plate number" style="top: ${y + NUMBER_GAP}px">${label}</span>`;
 
 /** The goal's label over its line, or under it where the chart's top is too near, right of the scale's widest number. */
-function goalLabel(y: number, label: string, widest: number): TemplateResult {
+function goalLabel(y: number, label: string, widest: number, headroom: number): TemplateResult {
     const over = y - NUMBER_HEIGHT - NUMBER_GAP;
-    const top = over < NUMBER_GAP ? y + NUMBER_GAP : over;
-    return html`<span class="number goal-label" style="top: ${top}px; left: max(60px, calc(${widest}ch + 18px))">${label}</span>`;
+    const top = over < headroom + NUMBER_GAP ? y + NUMBER_GAP : over;
+    return html`<span class="look-plate number goal-label" style="top: ${top}px; left: max(60px, calc(${widest}ch + 18px))"
+        >${label}</span
+    >`;
 }
 
 export interface Bar {
+    /** The bar's night, for its tooltip. */
+    date: string;
     value?: number;
     color: string;
 }
 
-export interface Line {
+interface Line {
     values: (number | undefined)[];
     color: string;
     /** The line's own scale, labelled on the right. */
@@ -50,10 +65,14 @@ export interface BarOptions {
     dates?: Map<number, string>;
     line?: Line;
     /** The night under the pointer, whose column is lit. */
-    hovered?: number;
+    hovered?: string;
+    /** A value over this is left out of the scale, and its bar is cut at the top where it doesn't fit. */
+    cut?: number;
     number(value: number): string;
     /** Written after the scale's top number. */
     unit?: string;
+    /** Inside the plot at its top, over the scale. */
+    legend?: TemplateResult;
 }
 
 /** The lowest round top for an axis holding `value`: 1, 2 or 5 times a power of ten, times four ticks. */
@@ -66,43 +85,45 @@ function roundTop(value: number): number {
 
 /** The bars on their ground, with the scales' numbers over them and the dates under them. */
 export function barChart(bars: Bar[], options: BarOptions): TemplateResult {
-    const { goal, dates, line, hovered } = options;
+    const { goal, dates, line } = options;
+    const hovered = bars.findIndex((bar) => bar.date === options.hovered);
     const width = options.width - BORDER;
     const plot = options.height - BORDER - (dates ? AXIS : 0);
     const values = bars.flatMap((bar) => (bar.value === undefined ? [] : [bar.value]));
-    const top = roundTop(Math.max(1, ...values, goal ? goal.value * 1.25 : 0));
-    const y = (value: number): number => (1 - value / top) * plot;
+    const { cut = Infinity } = options;
+    const top = roundTop(Math.max(1, ...values.filter((value) => value <= cut), goal ? goal.value * 1.25 : 0));
+    const headroom = options.legend ? legendRoom(plot) : 0;
+    const y = (value: number): number => headroom + (1 - value / top) * (plot - headroom);
     const slot = width / Math.max(1, bars.length);
     const barWidth = Math.max(1, slot * 0.7);
     const scale = line && lineScale(line);
     const topLabel = [options.number(top), options.unit].filter(Boolean).join(" ");
-    return html`<div class="plot" style="height: ${plot + BORDER}px">
+    return html`<div class="look-plot" style="height: ${plot + BORDER}px">
             <svg width=${width} height=${plot} role="img">
                 <line class="grid" x1="0" x2=${width} y1=${y(top / 2)} y2=${y(top / 2)}></line>
-                ${
-                    hovered === undefined || hovered >= bars.length
-                        ? nothing
-                        : svg`<rect class="hover" x=${hovered * slot} y="0" width=${slot} height=${plot}></rect>`
-                }
+                ${headroom ? svg`<line class="grid" x1="0" x2=${width} y1=${headroom} y2=${headroom}></line>` : nothing}
+                ${hovered < 0 ? nothing : svg`<rect class="hover" x=${hovered * slot} y="0" width=${slot} height=${plot}></rect>`}
                 ${bars.map((bar, index) =>
                     bar.value === undefined
                         ? nothing
-                        : svg`<rect x=${index * slot + (slot - barWidth) / 2} y=${Math.min(plot - 1, y(bar.value))} width=${barWidth}
-                              height=${Math.max(1, plot - y(bar.value))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
-                              fill-opacity=${line ? 0.5 : 1}></rect>`,
+                        : svg`<rect x=${index * slot + (slot - barWidth) / 2} y=${Math.min(plot - 1, Math.max(headroom, y(bar.value)))} width=${barWidth}
+                              height=${Math.min(plot - headroom, Math.max(1, plot - y(bar.value)))} rx=${Math.min(2, barWidth / 3)} fill=${bar.color}
+                              fill-opacity=${line ? 0.5 : 1}></rect>
+                              ${bar.value > top ? cutMark(index * slot + slot / 2, headroom, barWidth, bar.color) : nothing}`,
                 )}
                 ${goal ? svg`<line class="goal" x1="0" x2=${width} y1=${y(goal.value)} y2=${y(goal.value)}></line>` : nothing}
-                ${line && scale ? lineOver(line, scale, plot, slot) : nothing}
-                ${bars.map((_, index) => svg`<rect class="hit" data-index=${index} x=${index * slot} y="0" width=${slot} height=${plot}></rect>`)}
+                ${line && scale ? lineOver(line, scale, { plot, headroom }, slot) : nothing}
+                ${bars.map((bar, index) => svg`<rect class="hit" data-date=${bar.date} x=${index * slot} y="0" width=${slot} height=${plot}></rect>`)}
             </svg>
-            ${numberAt(0, topLabel)} ${numberAt(y(top / 2), options.number(top / 2))}
-            ${goal ? goalLabel(y(goal.value), goal.label, topLabel.length) : nothing}
+            ${numberAt(headroom, topLabel)} ${numberAt(y(top / 2), options.number(top / 2))}
+            ${goal ? goalLabel(y(goal.value), goal.label, topLabel.length, headroom) : nothing}
             ${
                 line && scale
-                    ? html`<span class="number right" style="top: ${NUMBER_GAP}px">${line.label(scale.high)}</span
-                          ><span class="number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>`
+                    ? html`<span class="look-plate number right" style="top: ${headroom + NUMBER_GAP}px">${line.label(scale.high)}</span
+                          ><span class="look-plate number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>`
                     : nothing
             }
+            ${options.legend ?? nothing}
         </div>
         ${
             dates
@@ -113,23 +134,32 @@ export function barChart(bars: Bar[], options: BarOptions): TemplateResult {
         }`;
 }
 
+/** A cut bar's mark at the plot's top: an arrow over a break of two slanted lines. */
+function cutMark(x: number, y: number, width: number, color: string): SVGTemplateResult {
+    const half = width / 2 + 3;
+    return svg`<path class="break" d="M${x - half},${y + 13}l${2 * half},-5M${x - half},${y + 18}l${2 * half},-5"></path>
+        <path d="M${x - 4},${y + 5}l4,-4l4,4" fill="none" stroke=${color} stroke-width="1.5"></path>`;
+}
+
 export interface Box {
     left: number;
     top: number;
     width: number;
 }
 
+/** A tooltip's gap to what it describes. */
+const TIP_GAP = 6;
+
 /**
- * Where a hovered column's tooltip goes in the card, in the card's own pixels when it is drawn at `scale`: half a column
- * beside the column, on its right in the card's left half and, as `x` from the card's right edge, on its left in the
- * right half, level with the chart's top.
+ * Where the tooltip of a part goes in the card, in the card's own pixels when it is drawn at `scale`: beside the part, on
+ * its right in the card's left half and, as `x` from the card's right edge, on its left in the right half, from `top` down.
  */
-export function tooltipPosition(column: Box, card: Box, chartTop: number, scale: number): { x: number; top: number; flip: boolean } {
-    const middle = (column.left + column.width / 2 - card.left) / scale;
+export function tooltipPosition(part: Box, card: Box, top: number, scale: number): { x: number; top: number; flip: boolean } {
+    const middle = (part.left + part.width / 2 - card.left) / scale;
     const width = card.width / scale;
     const flip = middle > width / 2;
-    const gap = column.width / scale;
-    return { x: flip ? width - middle + gap : middle + gap, top: (chartTop - card.top) / scale, flip };
+    const gap = part.width / scale / 2 + TIP_GAP;
+    return { x: flip ? width - middle + gap : middle + gap, top: (top - card.top) / scale, flip };
 }
 
 /** A line's own scale, from a step under its least value to a step over its most. */
@@ -138,8 +168,13 @@ function lineScale(line: Line): { low: number; high: number } | undefined {
     return present.length ? { low: Math.floor(Math.min(...present)) - 1, high: Math.ceil(Math.max(...present)) + 1 } : undefined;
 }
 
-function lineOver(line: Line, { low, high }: { low: number; high: number }, plot: number, slot: number): SVGTemplateResult {
-    const y = (value: number): number => (1 - (value - low) / (high - low)) * plot;
+function lineOver(
+    line: Line,
+    { low, high }: { low: number; high: number },
+    { plot, headroom }: { plot: number; headroom: number },
+    slot: number,
+): SVGTemplateResult {
+    const y = (value: number): number => headroom + (1 - (value - low) / (high - low)) * (plot - headroom);
     const x = (index: number): number => index * slot + slot / 2;
     let path = "";
     let drawing = false;
@@ -160,10 +195,11 @@ function lineOver(line: Line, { low, high }: { low: number; high: number }, plot
 }
 
 export interface Point {
+    /** The dot's night, for its tooltip. */
+    date: string;
     x: number;
     y: number;
     color: string;
-    tooltip: string;
     /** Left undrawn, while the axes still make room for it. */
     hidden?: boolean;
 }
@@ -176,17 +212,16 @@ export interface ScatterOptions {
     goal?: number;
     /** Written after the y scale's top number. */
     unit: string;
-    /** The room the legend takes from the chart's top. */
-    headroom: number;
     legend: TemplateResult;
     number(value: number): string;
     xLabel(value: number): string;
 }
 
 export function scatter(points: Point[], options: ScatterOptions): TemplateResult {
-    const { step, headroom } = options;
+    const { step } = options;
     const width = options.width - BORDER;
     const plot = options.height - BORDER - AXIS;
+    const headroom = legendRoom(plot);
     const xs = points.map((point) => point.x);
     const low = Math.floor(Math.min(...xs) - step / 2);
     const high = Math.ceil(Math.max(...xs) + step / 2);
@@ -200,7 +235,7 @@ export function scatter(points: Point[], options: ScatterOptions): TemplateResul
     // Every other number is left out where they would touch.
     const quarters = y(0) - y(top / 4) < NUMBER_HEIGHT + NUMBER_GAP ? [1, 2] : [1, 2, 3, 4];
     const lines = quarters.map((quarter) => (top / quarters.length) * quarter);
-    return html`<div class="plot" style="height: ${plot + BORDER}px">
+    return html`<div class="look-plot" style="height: ${plot + BORDER}px">
             <svg width=${width} height=${plot} role="img">
                 ${lines
                     .filter((tick) => y(tick) > 0)
@@ -218,7 +253,8 @@ export function scatter(points: Point[], options: ScatterOptions): TemplateResul
                     .filter((point) => !point.hidden)
                     .map(
                         (point) =>
-                            svg`<circle cx=${x(point.x)} cy=${y(point.y)} r="4.5" fill=${point.color} fill-opacity="0.85"><title>${point.tooltip}</title></circle>`,
+                            svg`<circle cx=${x(point.x)} cy=${y(point.y)} r="4.5" fill=${point.color} fill-opacity="0.85"
+                                class="hit" data-date=${point.date}></circle>`,
                     )}
             </svg>
             ${options.legend}
@@ -226,35 +262,4 @@ export function scatter(points: Point[], options: ScatterOptions): TemplateResul
         <svg width=${options.width} height=${AXIS}>
             ${ticks.map((tick) => axisLabel(x(tick) + 1, options.width, AXIS - 4, options.xLabel(tick)))}
         </svg>`;
-}
-
-export interface TimelineOptions {
-    width: number;
-    /** The session's start and end as hours from the evening's midnight, so 23:30 is 23.5 and 07:15 the next morning 31.25. */
-    start?: number;
-    end?: number;
-    startLabel: string;
-    endLabel: string;
-    hourLabel(hour: number): string;
-}
-
-/** The night from 20:00 to noon as a track, with the session as a bar on it. */
-export function timeline(options: TimelineOptions): SVGTemplateResult {
-    const { width } = options;
-    const from = 20;
-    const to = 36;
-    const x = (hour: number): number => ((Math.min(to, Math.max(from, hour)) - from) / (to - from)) * width;
-    const hours = [20, 24, 28, 32, 36];
-    const bar =
-        options.start === undefined || options.end === undefined
-            ? nothing
-            : svg`<rect class="session" x=${x(options.start)} y="4.5" width=${Math.max(2, x(options.end) - x(options.start))} height="19" rx="3"></rect>
-                <text class="session-label" x=${x(options.start) + 6} y="18">${options.startLabel}</text>
-                <text class="session-label" x=${x(options.end) - 6} y="18" text-anchor="end">${options.endLabel}</text>`;
-    return svg`<svg width=${width} height="46" role="img">
-        <rect class="night" x="0.5" y="0.5" width=${width - 1} height="27" rx="4.5"></rect>
-        ${hours.slice(1, -1).map((hour) => svg`<line class="grid" x1=${x(hour)} x2=${x(hour)} y1="1" y2="27"></line>`)}
-        ${hours.map((hour) => axisLabel(x(hour), width, 42, options.hourLabel(hour % 24)))}
-        ${bar}
-    </svg>`;
 }
