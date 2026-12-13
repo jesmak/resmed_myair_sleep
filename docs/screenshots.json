@@ -4301,7 +4301,7 @@
                                 "type": "custom:resmed-myair-sleep-card",
                                 "entity": "sensor.airsense_11_autoset_ahi",
                                 "view": "nights",
-                                "nights_chart": "charts",
+                                "metrics_layout": "charts",
                                 "days": 180
                             },
                             {
@@ -4318,7 +4318,14 @@
                                 "type": "custom:resmed-myair-sleep-card",
                                 "entity": "sensor.airsense_11_autoset_ahi",
                                 "view": "nights",
-                                "nights_chart": "calendar"
+                                "metric": "usage",
+                                "calendars": ["usage"]
+                            },
+                            {
+                                "type": "custom:resmed-myair-sleep-card",
+                                "entity": "sensor.airsense_11_autoset_ahi",
+                                "view": "room",
+                                "room_chart": "scatter"
                             }
                         ]
                     }

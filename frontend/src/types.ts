@@ -1,6 +1,5 @@
-import type { ScrollIndicatorConfig } from "./fade";
-import type { HeightConfig } from "./height";
-import type { RowStepConfig } from "./rows";
+import type { ActionConfig } from "./hass";
+import type { SizeConfig } from "./list-size";
 
 /** A stored night, as the integration's `resmed_myair_sleep/nights` command returns it. Every field but the date is optional. */
 export interface Night {
@@ -25,10 +24,19 @@ export interface Night {
 }
 
 export type View = "last_night" | "nights" | "room";
-export type NightsChart = "bars" | "charts" | "calendar";
+export type Layout = "full" | "line";
+export type MetricsLayout = "chooser" | "charts";
 export type RoomChart = "scatter" | "bins";
 export type Metric = "ahi" | "usage" | "leak" | "score";
 export type Room = "temperature" | "humidity";
+
+export const VIEWS: View[] = ["last_night", "nights", "room"];
+export const LAYOUTS: Layout[] = ["full", "line"];
+export const METRICS_LAYOUTS: MetricsLayout[] = ["chooser", "charts"];
+export const ROOM_CHARTS: RoomChart[] = ["bins", "scatter"];
+export const METRICS: Metric[] = ["ahi", "usage", "leak", "score"];
+export const ROOMS: Room[] = ["temperature", "humidity"];
+export const LINES: (Room | "none")[] = ["none", ...ROOMS];
 
 export interface Limits {
     /** A night's AHI is good below this. */
@@ -39,15 +47,73 @@ export interface Limits {
     usage_hours: number;
 }
 
-export interface SleepCardConfig extends HeightConfig, RowStepConfig, ScrollIndicatorConfig, Partial<Limits> {
+/** What a tap, a hold and a double tap on one of last night's figures do, each for the figure's own sensor. */
+export interface ActionsConfig {
+    tap_action?: ActionConfig;
+    hold_action?: ActionConfig;
+    double_tap_action?: ActionConfig;
+}
+
+export interface SleepCardConfig extends SizeConfig, ActionsConfig, Partial<Limits> {
     type: string;
     entity: string;
     view?: View;
-    nights_chart?: NightsChart;
-    room_chart?: RoomChart;
+    /** Last night as the whole card or as one row. The other views have no line. */
+    layout?: Layout;
+    title?: string | null;
+    icon?: string;
+    /** Arrows that step last night to earlier nights. */
+    night_arrows?: boolean;
+    /** The figures the nights view has, all of them when left out. */
+    metrics?: Metric[];
+    /** Several figures one at a time, or all of them as small charts. */
+    metrics_layout?: MetricsLayout;
+    /** The figure shown first. */
     metric?: Metric;
+    /** The figures shown as a calendar instead of bars. */
+    calendars?: Metric[];
     /** The room's value drawn over the bars, or none. */
     room_line?: Room | "none";
+    room_chart?: RoomChart;
+    /** The values the room view has, both when left out. */
+    rooms?: Room[];
+    /** The room's value shown first. */
     room?: Room;
+    /** How far back the charts reach. */
     days?: number;
+    /** How far back the calendar reaches. */
+    calendar_days?: number;
+}
+
+export const DEFAULT_DAYS = 90;
+export const DEFAULT_CALENDAR_DAYS = 360;
+
+/** The figures shown, in the card's own order. */
+export function metricsOf(config: Pick<SleepCardConfig, "metrics">): Metric[] {
+    return METRICS.filter((metric) => config.metrics?.includes(metric) ?? true);
+}
+
+/** The room's values shown, in the card's own order. */
+export function roomsOf(config: Pick<SleepCardConfig, "rooms">): Room[] {
+    return ROOMS.filter((room) => config.rooms?.includes(room) ?? true);
+}
+
+/** Whether the nights are drawn as small charts, which takes two figures or more. */
+export function asCharts(config: SleepCardConfig): boolean {
+    return config.metrics_layout === "charts" && metricsOf(config).length > 1;
+}
+
+/** Whether a figure can be shown as a calendar: in the nights view, one figure at a time. */
+export function hasCalendar(config: SleepCardConfig): boolean {
+    return config.view === "nights" && !asCharts(config) && metricsOf(config).some((metric) => config.calendars?.includes(metric));
+}
+
+/** Whether a figure can be shown as bars over its whole room. */
+export function hasBars(config: SleepCardConfig): boolean {
+    return config.view === "nights" && !asCharts(config) && metricsOf(config).some((metric) => !config.calendars?.includes(metric));
+}
+
+/** Whether the card is one row, which only last night can be. */
+export function isLine(config: SleepCardConfig): boolean {
+    return config.layout === "line" && (config.view ?? "last_night") === "last_night";
 }
