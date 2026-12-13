@@ -3143,13 +3143,16 @@ var ResmedMyairSleepCard = class extends i4 {
     }
     return this.config?.room_chart === "scatter" ? this.scatterView(nights) : this.binsView(nights);
   }
-  head(own, aside = "") {
+  /** The card's header. A `state` colour goes on the icon. */
+  head(own, aside = "", state) {
     const config = this.config;
     if (!hasHeader(config)) {
       return A;
     }
     return b2`<div class="look-header">
-            ${config.icon ? b2`<div class="look-disc"><ha-icon icon=${config.icon}></ha-icon></div>` : A}
+            ${config.icon ? b2`<div class="look-disc" style=${state ? `--look-state: ${state}` : A}>
+                          <ha-icon icon=${config.icon}></ha-icon>
+                      </div>` : A}
             <span class="look-title">${titleOf(config, own)}</span
             >${typeof aside === "string" ? aside ? b2`<span class="aside">${aside}</span>` : A : aside}
         </div>`;
@@ -3220,7 +3223,7 @@ var ResmedMyairSleepCard = class extends i4 {
               </div>` : b2`<span class="date">${date}</span>`;
     const large = this.height() >= rowsHeight(LAST_NIGHT.preferred);
     return b2`
-            ${this.head(this.text(isNewest ? "view.last_night" : "view.night"), aside)}
+            ${this.head(this.text(isNewest ? "view.last_night" : "view.night"), aside, night.score ? this.color("score", night.score) : void 0)}
             <div class="night">${this.ring(night)} ${this.session(night)}</div>
             <div class="tiles ${large ? "large" : ""}">${this.tiles(night).map((tile) => this.tile(tile, large))}</div>
         `;
