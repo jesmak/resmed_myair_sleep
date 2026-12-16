@@ -31,6 +31,7 @@ last night, the nights over weeks and months, and AHI against the bedroom's temp
 2. Open ResMed myAir Sleep in the Marketplace and choose Install
 3. Restart Home Assistant
 4. In Settings, open Devices & services, add an integration and choose ResMed myAir Sleep
+5. Refresh your browser to make the sleep card usable and visible in the card picker
 
 ### Manual
 
@@ -38,6 +39,7 @@ last night, the nights over weeks and months, and AHI against the bedroom's temp
    `config/custom_components` folder of your Home Assistant installation
 2. Restart Home Assistant
 3. In Settings, open Devices & services, add an integration and choose ResMed myAir Sleep
+4. Refresh your browser to make the sleep card usable and visible in the card picker
 
 ## Settings
 

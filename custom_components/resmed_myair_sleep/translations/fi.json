@@ -46,6 +46,9 @@
       "already_configured": "Tämä laite on jo lisätty.",
       "reauth_successful": "Kirjauduttiin myAiriin uudelleen.",
       "wrong_account": "Tili kuuluu eri laitteelle kuin tämä merkintä."
+    },
+    "create_entry": {
+      "default": "Unikortin resurssi on nyt lisätty. Päivitä selain, jotta kortti on käytettävissä ja näkyy korttivalitsimessa."
     }
   },
   "options": {

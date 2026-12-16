@@ -46,6 +46,9 @@
       "already_configured": "This device has already been added.",
       "reauth_successful": "Signed in to myAir again.",
       "wrong_account": "That account belongs to a different device than this entry."
+    },
+    "create_entry": {
+      "default": "The sleep card's resource has now been added. Refresh your browser to make the card usable and visible in the card picker."
     }
   },
   "options": {
