@@ -27,10 +27,11 @@ last night, the nights over weeks and months, and AHI against the bedroom's temp
 
 ### With the Marketplace
 
-1. Open Settings › Marketplace, choose Add from link and paste `https://github.com/jesmak/resmed_myair_sleep`
-2. Open ResMed myAir Sleep in the Marketplace and choose Install
+1. Open Settings › Marketplace and search for ResMed myAir Sleep
+2. Open it and choose Install
 3. Restart Home Assistant
 4. In Settings, open Devices & services, add an integration and choose ResMed myAir Sleep
+5. Refresh your browser to make the sleep card usable and visible in the card picker
 
 ### Manual
 
@@ -38,6 +39,7 @@ last night, the nights over weeks and months, and AHI against the bedroom's temp
    `config/custom_components` folder of your Home Assistant installation
 2. Restart Home Assistant
 3. In Settings, open Devices & services, add an integration and choose ResMed myAir Sleep
+4. Refresh your browser to make the sleep card usable and visible in the card picker
 
 ## Settings
 
@@ -317,6 +319,6 @@ MIT, see [LICENSE](LICENSE).
 [release-date-shield]: https://img.shields.io/github/release-date/jesmak/resmed_myair_sleep?style=for-the-badge
 [releases]: https://github.com/jesmak/resmed_myair_sleep/releases
 [downloads-shield]: https://img.shields.io/github/downloads/jesmak/resmed_myair_sleep/total.svg?style=for-the-badge
-[marketplace-shield]: https://img.shields.io/badge/Marketplace-Custom-orange.svg?style=for-the-badge
+[marketplace-shield]: https://img.shields.io/badge/Marketplace-Default-green.svg?style=for-the-badge
 [marketplace]: https://my.home-assistant.io/redirect/marketplace_repository/?owner=jesmak&repository=resmed_myair_sleep&category=integration
 [license-shield]: https://img.shields.io/github/license/jesmak/resmed_myair_sleep.svg?style=for-the-badge
