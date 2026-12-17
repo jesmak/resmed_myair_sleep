@@ -1,4 +1,3 @@
-import type { ActionConfig } from "./hass";
 import type { SizeConfig } from "./list-size";
 
 /** A stored night, as the integration's `resmed_myair_sleep/nights` command returns it. Every field but the date is optional. */
@@ -47,21 +46,21 @@ export interface Limits {
     usage_hours: number;
 }
 
-/** What a tap, a hold and a double tap on one of last night's figures do, each for the figure's own sensor. */
-export interface ActionsConfig {
-    tap_action?: ActionConfig;
-    hold_action?: ActionConfig;
-    double_tap_action?: ActionConfig;
-}
+/** The icon before the title, unless the configuration has another or an empty one for none. */
+export const DEFAULT_ICON = "mdi:weather-night";
 
-export interface SleepCardConfig extends SizeConfig, ActionsConfig, Partial<Limits> {
+export interface SleepCardConfig extends SizeConfig, Partial<Limits> {
     type: string;
-    entity: string;
+    /** Any of the machine's sensors. */
+    entity?: string;
     view?: View;
     /** Last night as the whole card or as one row. The other views have no line. */
     layout?: Layout;
     title?: string | null;
+    /** Left out, a moon. Empty is none. */
     icon?: string;
+    /** Whether last night's icon has the score's colour. It does unless set to false. */
+    icon_color?: boolean;
     /** Arrows that step last night to earlier nights. */
     night_arrows?: boolean;
     /** The figures the nights view has, all of them when left out. */
@@ -87,6 +86,15 @@ export interface SleepCardConfig extends SizeConfig, ActionsConfig, Partial<Limi
 
 export const DEFAULT_DAYS = 90;
 export const DEFAULT_CALENDAR_DAYS = 360;
+
+export function iconOf(config: Pick<SleepCardConfig, "icon">): string {
+    return String(config.icon ?? DEFAULT_ICON).trim();
+}
+
+/** Whether the card's icon takes a colour, which only last night has, from its score. The line's disc is the score itself. */
+export function colorsIcon(config: SleepCardConfig): boolean {
+    return (config.view ?? "last_night") === "last_night" && !isLine(config) && iconOf(config) !== "";
+}
 
 /** The figures shown, in the card's own order. */
 export function metricsOf(config: Pick<SleepCardConfig, "metrics">): Metric[] {

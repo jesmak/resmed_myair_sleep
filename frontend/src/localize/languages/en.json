@@ -2,7 +2,8 @@
     "common": {
         "name": "ResMed myAir Sleep",
         "description": "A CPAP's last night, how the nights have gone, and AHI against the bedroom's temperature and humidity",
-        "no_nights": "No nights yet.",
+        "no_nights": "No nights yet",
+        "close": "Close",
         "duration": "{hours} h {minutes} min",
         "hours": "h",
         "minutes": "min"
@@ -40,7 +41,7 @@
         "humidity": "Humidity",
         "none": "No line",
         "nights": "{count} nights",
-        "empty": "No night has the bedroom's temperature or humidity yet.",
+        "empty": "No night has the bedroom's temperature or humidity yet",
         "average_ahi": "average AHI",
         "ahi_nights": "avg AHI · nights",
         "range_ahi": "range",
@@ -58,6 +59,7 @@
         "title": "Title",
         "title_helper": "Left empty, the title shown is the view's name. If a space is set as its content, the title is hidden. With no title and no icon the whole header is hidden, unless it says something else too.",
         "icon": "Icon",
+        "icon_color": "Colour the icon by state",
         "night_arrows": "Arrows to earlier nights",
         "metrics": "Details shown",
         "metrics_layout": "How they are shown",
@@ -91,18 +93,14 @@
         "limits": "Limits for the colours",
         "ahi_limit": "AHI is good below",
         "leak_limit": "Leak is good below (L/min)",
-        "usage_hours": "Usage is good from (h)",
-        "interactions": "Interactions",
-        "tap_action": "Tap",
-        "hold_action": "Hold",
-        "double_tap_action": "Double tap"
+        "usage_hours": "Usage is good from (h)"
     },
     "error": {
         "removed_options": "These options are no longer used, {options}. Remove them. The README's upgrade section has more.",
-        "invalid_configuration": "Choose a sensor of ResMed myAir Sleep",
         "invalid_option": "Unknown value in {options}",
-        "entity_not_found": "Sensor {entity} isn't found",
-        "not_supported": "{entity} isn't a sensor of ResMed myAir Sleep",
-        "fetch_failed": "The nights couldn't be fetched. Trying again in a minute."
+        "no_entity": "Select a ResMed myAir sensor in the card's settings",
+        "not_found": "Sensor not found",
+        "wrong_entity": "The selected sensor is not a ResMed myAir sensor",
+        "unavailable": "The nights are not available right now"
     }
 }

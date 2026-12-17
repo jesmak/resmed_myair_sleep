@@ -1,4 +1,5 @@
 /** What the card works out from the stored nights: the days it shows, how good a value is, compliance and the room's bins. */
+import { dateFormat } from "./format";
 import type { Limits, Metric, Night, Room } from "./types";
 
 export const DEFAULT_LIMITS: Limits = { ahi_limit: 5, leak_limit: 24, usage_hours: 4 };
@@ -157,7 +158,7 @@ export function placeOfHour(hour: number): number {
 
 /** A time as hours from the midnight the night's date starts with, so the next morning's 07:15 is 31.25. */
 function hourOfNight(iso: string, date: string, timeZone: string | undefined): number {
-    const parts = new Intl.DateTimeFormat("en-CA", {
+    const parts = dateFormat("en-CA", {
         timeZone,
         year: "numeric",
         month: "2-digit",

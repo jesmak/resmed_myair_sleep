@@ -32,6 +32,12 @@ describe("the card's rows", () => {
         expect(ownRows({ ...room, room_chart: "scatter" }, 30)).toBe(4);
     });
 
+    it("count a header for the icon alone, and none without an icon and a title", () => {
+        const charts = { metrics_layout: "charts", title: " " } as const;
+        expect(ownRows(nights(charts), 0)).toBe(7);
+        expect(ownRows(nights({ ...charts, icon: "" }), 0)).toBe(6);
+    });
+
     it("raise a height that is set to the least the card needs", () => {
         expect(cardHeight(config({ rows: 2 }), undefined, 0)).toBe(4 * 64 - 8);
         expect(cardHeight(config({ height: 270 }), undefined, 0)).toBe(270);
