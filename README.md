@@ -154,7 +154,8 @@ The integration comes with a dashboard card for one machine, with three views to
   on the night from 20:00 to noon, and under them are the night's AHI, usage, mask leak, mask on/off and the bedroom's
   temperature and humidity. AHI, usage and leak take their level's colour when they are outside their limits, and the
   first four have their part of the score. A click on a figure opens its sensor. With `night_arrows` the card can be
-  stepped to earlier nights, and with `layout: line` it is one row that opens the whole card in a dialog.
+  stepped to earlier nights, and with `layout: line` it is one row that opens the whole card in a dialog, closed from its
+  close button, with Escape or by tapping outside it.
 - **The nights** shows the figures chosen with `metrics`. One at a time, each is bars with a line of the bedroom's
   temperature or humidity over them, or a calendar, its newest month first, with the 30-day compliance at the top. All
   at once, each is a small chart of bars.
@@ -189,7 +190,7 @@ The options can also be written by hand, and `rows` and `height` only by hand.
 | `entity`      | string | Any of the machine's sensors                                                                                  | required            |
 | `view`        | string | `last_night`, `nights` or `room`                                                                              | `last_night`        |
 | `title`       | string | The card's title. A space hides it                                                                            | the view's name     |
-| `icon`        | string | An icon before the title. In the `last_night` view it has the score's colour                                  | none                |
+| `icon`        | string | The icon before the title. `""` is no icon. The line has the score in its place                               | `mdi:weather-night` |
 | `ahi_limit`   | number | The AHI below which a night is good                                                                           | `5`                 |
 | `leak_limit`  | number | The mask leak in L/min below which a night is good                                                            | `24`                |
 | `usage_hours` | number | The hours of use from which a night is good, and which the compliance counts                                  | `4`                 |
@@ -198,13 +199,11 @@ The options can also be written by hand, and `rows` and `height` only by hand.
 
 With `view: last_night`:
 
-| Name                | Type    | Description                                                                                            | Default             |
-| ------------------- | ------- | ------------------------------------------------------------------------------------------------------ | ------------------- |
-| `layout`            | string  | `full`, or `line` for one row with the score, the usage, AHI and the leak                              | `full`              |
-| `night_arrows`      | boolean | Arrows beside the date that step to earlier nights. Nights without use are skipped                     | `false`             |
-| `tap_action`        | object  | What tapping the score or a figure does, as for Home Assistant's own cards, on the figure's own sensor | `action: more-info` |
-| `hold_action`       | object  | What holding one does                                                                                  | none                |
-| `double_tap_action` | object  | What a double tap on one does                                                                          | none                |
+| Name           | Type    | Description                                                                        | Default |
+| -------------- | ------- | ---------------------------------------------------------------------------------- | ------- |
+| `layout`       | string  | `full`, or `line` for one row with the score, the usage, AHI and the leak          | `full`  |
+| `icon_color`   | boolean | In the full layout, colours the icon by the score of the night shown               | `true`  |
+| `night_arrows` | boolean | Arrows beside the date that step to earlier nights. Nights without use are skipped | `false` |
 
 With `view: nights`:
 
@@ -299,6 +298,9 @@ an option that is gone shows an error that names it until it is removed.
   `max_height`, `list_rows` sets the height of the calendar and the ranges in rows.
 
 The card is now always the section's full width. Last night's height is 5 rows by itself, and 4 at the least.
+
+The title has a moon before it, in the colour of the score in last night's view. `icon: ""` leaves it out, and
+`icon_color: false` leaves out only the colour.
 
 ## Data
 

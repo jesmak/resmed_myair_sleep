@@ -1,6 +1,6 @@
 /**
  * The card's visual editor, in the card's own order: the view and its layout, the title and the icon, the machine, what
- * the view shows, the list's height, the limits behind the colours and the interactions. A setting the chosen view has no
+ * the view shows, the list's height and the limits behind the colours. A setting the chosen view has no
  * use for is hidden and stays in the configuration. The card's height is set in YAML only.
  */
 import { LitElement, html, nothing } from "lit";
@@ -8,7 +8,7 @@ import type { TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 
 import { DEFAULT_LIMITS } from "./data";
-import { Typing, dropdown, helperOf, interactionsSection, layoutField, listRowsField, typedOnly } from "./editor-parts";
+import { Typing, dropdown, helperOf, layoutField, listRowsField, typedOnly } from "./editor-parts";
 import type { Text } from "./editor-parts";
 import type { HomeAssistant } from "./hass";
 import { heightStyle } from "./list-size";
@@ -16,6 +16,7 @@ import { browserLanguage, translate } from "./localize/localize";
 import {
     DEFAULT_CALENDAR_DAYS,
     DEFAULT_DAYS,
+    DEFAULT_ICON,
     LAYOUTS,
     LINES,
     METRICS,
@@ -24,6 +25,7 @@ import {
     ROOM_CHARTS,
     VIEWS,
     asCharts,
+    colorsIcon,
     hasBars,
     hasCalendar,
     isLine,
@@ -42,6 +44,8 @@ type FormData = Record<string, unknown>;
 const DEFAULTS: Partial<SleepCardConfig> = {
     view: "last_night",
     layout: "full",
+    icon: DEFAULT_ICON,
+    icon_color: true,
     night_arrows: false,
     metrics_layout: "chooser",
     room_chart: "bins",
@@ -109,6 +113,8 @@ export function configFromForm(data: FormData, before: SleepCardConfig): SleepCa
     } else {
         delete config.calendars;
     }
+    // An emptied icon is none, as one left out is the default.
+    config.icon ??= "";
     for (const [key, value] of Object.entries(DEFAULTS)) {
         if (config[key] === value) {
             delete config[key];
@@ -116,7 +122,7 @@ export function configFromForm(data: FormData, before: SleepCardConfig): SleepCa
     }
     for (const [key, value] of Object.entries(config)) {
         // A cleared title is unset, which brings the default back. A space is kept, as it is the way to have none.
-        if (value === undefined || value === null || value === "") {
+        if (value === undefined || value === null || (value === "" && key !== "icon")) {
             delete config[key];
         }
     }
@@ -183,6 +189,7 @@ export function schema(config: SleepCardConfig, text: Text): FormData[] {
         { name: "title", selector: { text: {} } },
         // The line's disc holds the score.
         ...(isLine(config) ? [] : [{ name: "icon", selector: { icon: {} } }]),
+        ...(colorsIcon(config) ? [{ name: "icon_color", selector: { boolean: {} } }] : []),
         { name: "entity", required: true, selector: { entity: { filter: [{ integration: "resmed_myair_sleep" }] } } },
         ...viewSchema(config, text),
         ...(list ? listRowsField(heightStyle(config, "grid") !== "") : []),
@@ -192,13 +199,12 @@ export function schema(config: SleepCardConfig, text: Text): FormData[] {
             flatten: true,
             schema: [number("ahi_limit", 0.5), number("leak_limit", 1), number("usage_hours", 0.5)],
         },
-        ...(lastNight ? [interactionsSection()] : []),
     ];
 }
 
 export class ResmedMyairSleepCardEditor extends LitElement {
     @property({ attribute: false }) public hass?: HomeAssistant;
-    @state() private config: SleepCardConfig = { type: "custom:resmed-myair-sleep-card", entity: "" };
+    @state() private config: SleepCardConfig = { type: "custom:resmed-myair-sleep-card" };
     private readonly typing = new Typing(this, () => this.send());
 
     public setConfig(config: SleepCardConfig): void {

@@ -2,7 +2,8 @@
     "common": {
         "name": "ResMed myAir -uni",
         "description": "CPAP-laitteen viime yö, öiden kehitys ja AHI:n vaihtelu makuuhuoneen lämpötilan ja kosteuden mukaan",
-        "no_nights": "Ei vielä öitä.",
+        "no_nights": "Ei vielä öitä",
+        "close": "Sulje",
         "duration": "{hours} h {minutes} min",
         "hours": "h",
         "minutes": "min"
@@ -40,7 +41,7 @@
         "humidity": "Kosteus",
         "none": "Ei viivaa",
         "nights": "{count} yötä",
-        "empty": "Yhdeltäkään yöltä ei ole vielä makuuhuoneen lämpötilaa tai kosteutta.",
+        "empty": "Yhdeltäkään yöltä ei ole vielä makuuhuoneen lämpötilaa tai kosteutta",
         "average_ahi": "keskimääräinen AHI",
         "ahi_nights": "ka. AHI · öitä",
         "range_ahi": "vaihteluväli",
@@ -58,6 +59,7 @@
         "title": "Otsikko",
         "title_helper": "Tyhjäksi jätettynä otsikkona näytetään näkymän nimi. Jos sisällöksi asetetaan välilyönti, otsikko piilotetaan. Ilman otsikkoa ja kuvaketta koko otsikkorivi piilotetaan, jos siinä ei ole muuta tietoa.",
         "icon": "Kuvake",
+        "icon_color": "Väritä kuvake tilan mukaan",
         "night_arrows": "Nuolet aiempiin öihin",
         "metrics": "Näytettävät tiedot",
         "metrics_layout": "Tietojen esitys",
@@ -91,18 +93,14 @@
         "limits": "Värien rajat",
         "ahi_limit": "AHI on hyvä alle",
         "leak_limit": "Vuoto on hyvä alle (L/min)",
-        "usage_hours": "Käyttö on hyvä vähintään (h)",
-        "interactions": "Toiminnot",
-        "tap_action": "Napautus",
-        "hold_action": "Pitkä painallus",
-        "double_tap_action": "Kaksoisnapautus"
+        "usage_hours": "Käyttö on hyvä vähintään (h)"
     },
     "error": {
         "removed_options": "Nämä asetukset eivät ole enää käytössä, {options}. Poista ne. Lisätietoja README:n päivitysosiosta.",
-        "invalid_configuration": "Valitse ResMed myAir -laitteen anturi",
         "invalid_option": "Tuntematon arvo asetuksessa {options}",
-        "entity_not_found": "Anturia {entity} ei löydy",
-        "not_supported": "{entity} ei ole ResMed myAir -laitteen anturi",
-        "fetch_failed": "Öiden haku epäonnistui. Uusi yritys minuutin kuluttua."
+        "no_entity": "Valitse ResMed myAir -laitteen anturi kortin asetuksista",
+        "not_found": "Anturia ei löydy",
+        "wrong_entity": "Valittu anturi ei ole ResMed myAir -laitteen anturi",
+        "unavailable": "Öiden tiedot eivät ole juuri nyt saatavilla"
     }
 }

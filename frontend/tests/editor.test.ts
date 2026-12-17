@@ -20,6 +20,18 @@ describe("the editor's form", () => {
         expect(edit(config, { metrics: ["ahi", "usage", "leak", "score"], shown_as_usage: "bars", metric: "ahi" })).toEqual(base);
     });
 
+    it("keeps an emptied icon as none, and offers the colour only where the icon has one", () => {
+        const last = { ...base, view: "last_night" } as SleepCardConfig;
+        const bare = edit(last, { icon: undefined });
+        expect(bare).toEqual({ type: base.type, entity: base.entity, icon: "" });
+        expect(edit(bare, {})).toEqual(bare);
+        expect(fields(last)).toEqual(expect.arrayContaining(["icon", "icon_color"]));
+        expect(fields(bare)).not.toContain("icon_color");
+        expect(fields(base)).not.toContain("icon_color");
+        const line = fields({ ...last, layout: "line" });
+        expect([line.includes("icon"), line.includes("icon_color")]).toEqual([false, false]);
+    });
+
     it("keeps the last figure ticked", () => {
         const config: SleepCardConfig = { ...base, metrics: ["leak"] };
         expect(edit(config, { metrics: [] })).toEqual(config);

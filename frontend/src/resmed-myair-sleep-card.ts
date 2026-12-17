@@ -7,8 +7,6 @@ import { LitElement, html, nothing } from "lit";
 import type { PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
 
-import { GestureDetector, isTappable } from "./actions";
-import type { Gesture } from "./actions";
 import { barChart, scatter, tooltipPosition } from "./charts";
 import type { Bar } from "./charts";
 import { CARD_VERSION } from "./const";
@@ -35,10 +33,11 @@ import {
 import type { Bin, Level } from "./data";
 import { cardEntities } from "./editor";
 import { ScrollFade } from "./fade";
+import { dateFormat, numberFormat } from "./format";
 import type { HomeAssistant } from "./hass";
 import { removedOptions, rowsHeight, validListRows } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
-import { lineRest, markBar, measureLine, placeDialog } from "./look";
+import { fitSegments, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem, segments } from "./look";
 import type { LineFit } from "./look";
 import { AXIS, LAST_NIGHT, SMALL_GAP, SMALL_LABEL, cardHeight, hasHeader, leastRows, rowsFor, titleOf } from "./size";
 import { cardStyles } from "./styles";
@@ -53,6 +52,7 @@ import {
     ROOM_CHARTS,
     VIEWS,
     asCharts,
+    iconOf,
     isLine,
     metricsOf,
     roomsOf,
@@ -72,8 +72,6 @@ const SESSION_TEXT = { character: 6, rest: 16 };
 const RING = { size: 46, line: 4 };
 /** The most points each part of the score gives. */
 const POINTS = { usage: 70, ahi: 5, mask: 5, leak: 20 };
-/** A segment's icon with the gap after it, its padding together, and what the chosen one's bolder name adds. */
-const SEGMENT = { icon: 20, padding: 12, bold: 1.04 };
 /** The room a tooltip keeps from the card's bottom, and the height of its edges and of a line. */
 const TIP = { edge: 4, edges: 14, line: 15 };
 
@@ -82,6 +80,8 @@ const LEVEL_COLORS: Record<Level, string> = {
     high: "var(--sleep-high)",
     bad: "var(--sleep-bad)",
 };
+/** The icon of a card that has no nights yet. */
+const NO_NIGHTS_ICON = "mdi:bed-empty";
 const ROOM_COLORS: Record<Room, string> = { temperature: "var(--sleep-temperature)", humidity: "var(--sleep-humidity)" };
 const ICONS: Record<Metric | Room, string> = {
     ahi: "mdi:lungs",
@@ -124,9 +124,6 @@ interface Tile {
     range?: string;
 }
 
-/** What the segments show: their icons and names, their names alone when that is too wide, and their icons alone after that. */
-type SegmentsShow = "both" | "names" | "icons";
-
 /**
  * The locales Home Assistant's number format setting asks for, as its own frontend reads it: `numberFormatToLocale`, except
  * none, which `formatNumberToParts` writes in en-US without grouping.
@@ -158,7 +155,8 @@ export class ResmedMyairSleepCard extends LitElement {
     @property({ attribute: false }) public layout?: string;
     @state() private config?: SleepCardConfig;
     @state() private nights?: Night[];
-    @state() private error?: string;
+    /** Why there are no nights: the sensor isn't a machine's, or the integration didn't answer. */
+    @state() private error?: "wrong" | "unavailable";
     /** What the viewer picked on the card itself, over the config's starting choice. */
     @state() private picked: { metric?: Metric; line?: Room | "none"; room?: Room; hidden?: Level[]; night?: string } = {};
     @state() private narrow = false;
@@ -166,24 +164,20 @@ export class ResmedMyairSleepCard extends LitElement {
     @state() private plot = { width: 0, height: 0 };
     /** The session's times fit inside its bar. */
     @state() private trackWidth = 0;
-    @state() private segmentsShow: SegmentsShow = "both";
     @state() private lineFit: LineFit = { rest: "words", label: true };
     @state() private tip?: Tip;
     private fetchedFor?: string;
+    /** The machine's sensors, and the sensor and the registry they were looked up with. */
+    private machine?: { entity: string; entities: HomeAssistant["entities"]; ids: string[] };
     private retry?: number;
     private readonly resizes = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => this.measure());
     private observed?: Element;
-    private readonly gestures = new Map<string, GestureDetector>();
     /** The whole card, drawn in the line's dialog while it is open. */
     private inner?: ResmedMyairSleepCard;
 
     public constructor() {
         super();
-        new ScrollFade(
-            this,
-            () => this.renderRoot.querySelectorAll<HTMLElement>(".look-scroll"),
-            () => "both",
-        );
+        new ScrollFade(this, () => this.renderRoot.querySelectorAll<HTMLElement>(".look-scroll"));
     }
 
     public static getConfigElement(): HTMLElement {
@@ -199,9 +193,6 @@ export class ResmedMyairSleepCard extends LitElement {
         const fail = (key: string, replacements?: Record<string, string>): never => {
             throw new Error(this.text(`error.${key}`, replacements));
         };
-        if (!config?.entity || typeof config.entity !== "string") {
-            fail("invalid_configuration");
-        }
         const removed = [...REMOVED_OPTIONS.filter((option) => option in config), ...removedOptions(config)];
         if (removed.length) {
             fail("removed_options", { options: removed.join(", ") });
@@ -217,6 +208,8 @@ export class ResmedMyairSleepCard extends LitElement {
         const positive = (value: unknown): boolean => typeof value === "number" && value > 0;
         const whole = (value: unknown): boolean => positive(value) && Number.isInteger(value);
         const valid: Partial<Record<keyof SleepCardConfig, (value: unknown) => boolean>> = {
+            entity: (value) => typeof value === "string",
+            icon_color: (value) => typeof value === "boolean",
             view: oneOf(VIEWS),
             layout: oneOf(LAYOUTS),
             metrics_layout: oneOf(METRICS_LAYOUTS),
@@ -262,8 +255,8 @@ export class ResmedMyairSleepCard extends LitElement {
 
     public getGridOptions(): Record<string, unknown> {
         const config = this.config;
-        // A section's full width, as three tiles and four segments need it.
-        const columns = { columns: 12, min_columns: 12 };
+        // A section's full width, as three tiles and four segments need it, and no more, as more makes nothing clearer.
+        const columns = { columns: 12, min_columns: 12, max_columns: 12 };
         if (!config) {
             return columns;
         }
@@ -290,10 +283,8 @@ export class ResmedMyairSleepCard extends LitElement {
         this.stopFollowing();
         this.resizes?.disconnect();
         this.observed = undefined;
-        for (const gestures of this.gestures.values()) {
-            gestures.dispose();
-        }
-        this.gestures.clear();
+        // Off the page a dialog keeps its open attribute, and would come back open but no longer placed over the card.
+        this.renderRoot.querySelector<HTMLDialogElement>("dialog[open]")?.close();
         if (this.retry !== undefined) {
             window.clearTimeout(this.retry);
             this.retry = undefined;
@@ -321,19 +312,15 @@ export class ResmedMyairSleepCard extends LitElement {
         if (!this.hass || !this.config) {
             return nothing;
         }
-        const config = this.config;
-        const line = isLine(config);
-        const message = !this.hass.states[config.entity]
-            ? this.text("error.entity_not_found", { entity: config.entity })
-            : (this.error ?? (this.nights && !this.nights.length ? this.text("common.no_nights") : undefined));
-        const body =
-            message !== undefined
-                ? html`<div class="message">${message}</div>`
-                : !this.nights
-                  ? nothing
-                  : line
-                    ? this.line(this.nights)
-                    : this.content(this.view(), this.nights);
+        const line = isLine(this.config);
+        const trouble = this.trouble(line);
+        const body = trouble
+            ? line
+                ? html`<div class="look-line look-line-inset">${trouble}</div>`
+                : html`${this.ownHeader()} ${trouble}`
+            : this.nights
+              ? this.shown(line, this.nights)
+              : nothing;
         return html`
             <ha-card
                 class="${this.narrow ? "narrow" : ""} ${line ? "line" : ""}"
@@ -342,9 +329,53 @@ export class ResmedMyairSleepCard extends LitElement {
                 @pointerdown=${this.point}
                 @pointerleave=${this.unpoint}
             >
-                ${body} ${this.tooltip()}
+                ${body} ${trouble ? nothing : this.tooltip()}
             </ha-card>
+            ${
+                line
+                    ? html`<dialog
+                          class="look-dialog"
+                          aria-label=${this.lineTitle()}
+                          @close=${this.dialogClosed}
+                          @click=${this.dialogClick}
+                      ></dialog>`
+                    : nothing
+            }
         `;
+    }
+
+    /** What keeps the card from showing anything: no sensor chosen, one that is gone or isn't a machine's, or no answer. */
+    private trouble(beside: boolean): TemplateResult | undefined {
+        const entity = this.config?.entity;
+        if (!entity) {
+            return problem("setup", this.text("error.no_entity"), { beside });
+        }
+        const ids = [entity];
+        if (!this.hass?.states[entity]) {
+            return problem("missing", this.text("error.not_found"), { ids, beside });
+        }
+        if (this.error === "wrong") {
+            return problem("missing", this.text("error.wrong_entity"), { ids, beside });
+        }
+        return this.error ? problem("unavailable", this.text("error.unavailable"), { beside }) : undefined;
+    }
+
+    private shown(line: boolean, nights: Night[]): TemplateResult {
+        if (nights.length) {
+            return line ? this.line(nights) : this.content(this.view(), nights);
+        }
+        const none = nothingToShow(NO_NIGHTS_ICON, this.text("common.no_nights"));
+        return line ? html`<div class="look-line look-line-inset">${none}</div>` : html`${this.head(this.viewTitle())} ${none}`;
+    }
+
+    /** The title the view has without one of its own. */
+    private viewTitle(): string {
+        const view = this.view();
+        return view === "nights" ? this.nightsTitle() : this.text(`view.${view}`);
+    }
+
+    private lineTitle(): string {
+        return titleOf(this.config ?? {}, "") || this.text("view.last_night");
     }
 
     protected updated(changed: PropertyValues): void {
@@ -390,10 +421,10 @@ export class ResmedMyairSleepCard extends LitElement {
                 return;
             }
             if ((error as { code?: string })?.code === "not_found") {
-                this.error = this.text("error.not_supported", { entity });
+                this.error = "wrong";
                 return;
             }
-            this.error = this.text("error.fetch_failed");
+            this.error = "unavailable";
             this.retry = window.setTimeout(() => {
                 this.retry = undefined;
                 this.fetchedFor = undefined;
@@ -402,14 +433,21 @@ export class ResmedMyairSleepCard extends LitElement {
         }
     }
 
-    /** The card's sensor and the other sensors of its machine, found through its device in the registry. */
+    /**
+     * The card's sensor and the other sensors of its machine, found through its device in the registry. They are looked up
+     * again only when the registry changes, as it can have thousands of entities and this is asked at every state change.
+     */
     private deviceEntities(): string[] {
         const entity = this.config?.entity ?? "";
-        const device = this.hass?.entities?.[entity]?.device_id;
-        if (!device) {
-            return [entity];
+        const entities = this.hass?.entities;
+        if (this.machine?.entity !== entity || this.machine.entities !== entities) {
+            const device = entities?.[entity]?.device_id;
+            const ids = device
+                ? Object.values(entities ?? {}).flatMap((entry) => (entry?.device_id === device ? [entry.entity_id] : []))
+                : [entity];
+            this.machine = { entity, entities, ids };
         }
-        return Object.values(this.hass?.entities ?? {}).flatMap((entry) => (entry && entry.device_id === device ? [entry.entity_id] : []));
+        return this.machine.ids;
     }
 
     // ---- Settings ----
@@ -481,23 +519,49 @@ export class ResmedMyairSleepCard extends LitElement {
         return this.config?.room_chart === "scatter" ? this.scatterView(nights) : this.binsView(nights);
     }
 
-    /** The card's header. A `state` colour goes on the icon. */
+    /** The card's header. The icon takes a `state` colour unless the configuration switches it off. */
     private head(own: string, aside: TemplateResult | string = "", state?: string): TemplateResult | typeof nothing {
         const config = this.config as SleepCardConfig;
         if (!hasHeader(config)) {
             return nothing;
         }
+        const title = titleOf(config, own);
         return html`<div class="look-header">
-            ${
-                config.icon
-                    ? html`<div class="look-disc" style=${state ? `--look-state: ${state}` : nothing}>
-                          <ha-icon icon=${config.icon}></ha-icon>
-                      </div>`
-                    : nothing
-            }
-            <span class="look-title">${titleOf(config, own)}</span
-            >${typeof aside === "string" ? (aside ? html`<span class="aside">${aside}</span>` : nothing) : aside}
+            ${this.disc(iconOf(config), config.icon_color === false ? undefined : state)}
+            <span class="look-title" title=${title}>${title}</span
+            >${typeof aside === "string" ? (aside ? html`<span class="aside">${aside}</span>` : nothing) : aside}${this.closeButton()}
         </div>`;
+    }
+
+    private disc(icon: string, state?: string): TemplateResult | typeof nothing {
+        return icon
+            ? html`<div class="look-disc" style=${state ? `--look-state: ${state}` : nothing}><ha-icon icon=${icon}></ha-icon></div>`
+            : nothing;
+    }
+
+    /** The header over a problem, with only the icon and the title that the configuration itself has, and a dialog's button. */
+    private ownHeader(): TemplateResult | typeof nothing {
+        const title = titleOf(this.config ?? {}, "");
+        const icon = this.config?.icon?.trim() ?? "";
+        return title || icon || this.inDialog()
+            ? html`<div class="look-header">
+                  ${this.disc(icon)} <span class="look-title" title=${title || nothing}>${title}</span> ${this.closeButton()}
+              </div>`
+            : nothing;
+    }
+
+    /** Whether this is the whole card in a line's dialog, which then has the dialog's close button in its header. */
+    private inDialog(): boolean {
+        return this.hasAttribute("in-dialog");
+    }
+
+    private closeButton(): TemplateResult | typeof nothing {
+        const label = this.text("common.close");
+        return this.inDialog()
+            ? html`<button class="close" title=${label} aria-label=${label} @click=${() => this.closest("dialog")?.close()}>
+                  <ha-icon icon="mdi:close"></ha-icon>
+              </button>`
+            : nothing;
     }
 
     /** The control that chooses what the whole card shows, when there is something to choose. */
@@ -510,21 +574,11 @@ export class ResmedMyairSleepCard extends LitElement {
         if (options.length < 2) {
             return nothing;
         }
-        return html`<div class="segments ${this.segmentsShow}" role="group">
-            ${options.map(
-                (value) =>
-                    html`<button
-                        class="segment ${value === chosen ? "on" : ""}"
-                        aria-pressed=${value === chosen}
-                        aria-label=${label(value)}
-                        title=${this.segmentsShow === "icons" ? label(value) : nothing}
-                        @click=${() => pick(value)}
-                    >
-                        ${this.segmentsShow === "names" ? nothing : html`<ha-icon icon=${ICONS[value]}></ha-icon>`}
-                        <span class="segment-name">${label(value)}</span>
-                    </button>`,
-            )}
-        </div>`;
+        return segments(
+            options.map((value) => ({ value, name: label(value), icon: ICONS[value] })),
+            chosen,
+            pick,
+        );
     }
 
     private metricSegments(): TemplateResult | typeof nothing {
@@ -732,46 +786,44 @@ export class ResmedMyairSleepCard extends LitElement {
             return mark === "high" || mark === "bad" ? mark : undefined;
         };
         const usage = this.value("usage", metricValue(night, "usage"));
-        const title = titleOf(this.config as SleepCardConfig, this.text("view.last_night")) || this.text("view.last_night");
         return html`<div
-                class="look-line look-line-inset tap look-fit-${this.lineFit.rest}"
-                role="button"
-                tabindex="0"
-                aria-haspopup="dialog"
-                aria-label="${title}, ${this.text("metric.score")} ${this.number(score, 0)}, ${usage}"
-                @click=${this.openDialog}
-                @keydown=${(event: KeyboardEvent) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                        event.preventDefault();
-                        this.openDialog();
-                    }
-                }}
+            class="look-line look-line-inset tap look-fit-${this.lineFit.rest}"
+            role="button"
+            tabindex="0"
+            aria-haspopup="dialog"
+            aria-label="${this.lineTitle()}, ${this.text("metric.score")} ${this.number(score, 0)}, ${usage}"
+            @click=${this.openDialog}
+            @keydown=${(event: KeyboardEvent) => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    this.openDialog();
+                }
+            }}
+        >
+            <span class="look-disc score ${(score ?? 0) > 99 ? "wide" : ""}" style="--look-state: ${this.color("score", score)}"
+                ><span
+                    >${this.number(score, 0)}${score === undefined ? nothing : html`<small>${this.text("last.points_short")}</small>`}</span
+                ></span
             >
-                <span class="look-disc score ${(score ?? 0) > 99 ? "wide" : ""}" style="--look-state: ${this.color("score", score)}"
-                    ><span
-                        >${this.number(score, 0)}${score === undefined ? nothing : html`<small>${this.text("last.points_short")}</small>`}</span
-                    ></span
-                >
-                <span class="look-line-main">${usage}</span>
-                ${lineRest(
-                    [
-                        {
-                            long: `${this.text("metric.ahi")} ${this.number(night.ahi, 1)}`,
-                            short: this.number(night.ahi, 1),
-                            icon: ICONS.ahi,
-                            tone: tone("ahi"),
-                        },
-                        {
-                            long: `${this.text("metric.leak")} ${this.value("leak", night.leak)}`,
-                            short: this.number(night.leak, 1),
-                            icon: ICONS.leak,
-                            tone: tone("leak"),
-                        },
-                    ],
-                    this.lineFit,
-                )}
-            </div>
-            <dialog class="look-dialog" aria-label=${title} @close=${this.dialogClosed} @click=${this.dialogClick}></dialog>`;
+            <span class="look-line-main">${usage}</span>
+            ${lineRest(
+                [
+                    {
+                        long: `${this.text("metric.ahi")} ${this.number(night.ahi, 1)}`,
+                        short: this.number(night.ahi, 1),
+                        icon: ICONS.ahi,
+                        tone: tone("ahi"),
+                    },
+                    {
+                        long: `${this.text("metric.leak")} ${this.value("leak", night.leak)}`,
+                        short: this.number(night.leak, 1),
+                        icon: ICONS.leak,
+                        tone: tone("leak"),
+                    },
+                ],
+                this.lineFit,
+            )}
+        </div>`;
     }
 
     private readonly openDialog = (): void => {
@@ -831,62 +883,35 @@ export class ResmedMyairSleepCard extends LitElement {
         }
     };
 
-    // ---- Tap, hold and double tap ----
+    // ---- The figures' own sensors ----
 
     /** The machine's sensor with a translation key, or undefined for one that is disabled or not there. */
     private sensor(key: string): string | undefined {
         return this.deviceEntities().find((id) => this.hass?.entities?.[id]?.translation_key === key && this.hass.states[id]);
     }
 
-    /** A part that stands for a sensor, which takes the gestures, or the part alone when there is nothing to open. */
+    /** A part that stands for a sensor, which a tap opens, or the part alone when there is nothing to open. */
     private tappable(key: string, content: TemplateResult, part: string, label?: string): TemplateResult {
-        const entity = this.sensor(key);
-        if (!entity || !isTappable(this.config ?? {})) {
+        const entityId = this.sensor(key);
+        if (!entityId) {
             return html`<div class=${part} aria-label=${label ?? nothing}>${content}</div>`;
         }
-        const gestures = this.gesturesFor(entity);
+        const open = () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
         return html`<div
             class="${part} tap"
             role="button"
             tabindex="0"
             aria-label=${label ?? nothing}
-            @pointerdown=${(event: PointerEvent) => gestures.pointerDown(event)}
-            @pointerup=${() => gestures.pointerUp()}
-            @pointercancel=${() => gestures.pointerUp()}
-            @pointerleave=${() => gestures.pointerUp()}
-            @click=${() => gestures.click()}
+            @click=${open}
             @keydown=${(event: KeyboardEvent) => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    gestures.click();
+                    open();
                 }
             }}
         >
             ${content}
         </div>`;
-    }
-
-    private gesturesFor(entity: string): GestureDetector {
-        let detector = this.gestures.get(entity);
-        if (!detector) {
-            detector = new GestureDetector(
-                () => this.config,
-                (gesture) => this.act(entity, gesture),
-            );
-            this.gestures.set(entity, detector);
-        }
-        return detector;
-    }
-
-    private act(entity: string, gesture: Gesture): void {
-        const { tap_action, hold_action, double_tap_action } = this.config ?? {};
-        this.dispatchEvent(
-            new CustomEvent("hass-action", {
-                detail: { config: { entity, tap_action, hold_action, double_tap_action }, action: gesture },
-                bubbles: true,
-                composed: true,
-            }),
-        );
     }
 
     // ---- The nights ----
@@ -1011,7 +1036,7 @@ export class ResmedMyairSleepCard extends LitElement {
         // The newest month first, so it is in view at the top left however far back the calendar reaches.
         const months = [...new Set(days.map(({ date }) => date.slice(0, 7)))].reverse();
         const weekdays = Array.from({ length: 7 }, (_, index) =>
-            new Intl.DateTimeFormat(this.language(), { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + index))),
+            dateFormat(this.language(), { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + index))),
         );
         const cell = (date: string) => {
             if (!byDate.has(date)) {
@@ -1077,7 +1102,7 @@ export class ResmedMyairSleepCard extends LitElement {
             <div class="chart">
                 ${
                     !points.length
-                        ? html`<div class="message">${this.text("room.empty")}</div>`
+                        ? html`<div class="look-plot empty">${nothingToShow(ICONS[room], this.text("room.empty"), { middle: true })}</div>`
                         : this.plot.width
                           ? scatter(
                                 points.map((night) => ({
@@ -1139,7 +1164,7 @@ export class ResmedMyairSleepCard extends LitElement {
                               )}
                           </div>
                       </div>`
-                    : html`<div class="message">${this.text("room.empty")}</div>`
+                    : nothingToShow(ICONS[room], this.text("room.empty"))
             }
         `;
     }
@@ -1305,27 +1330,13 @@ export class ResmedMyairSleepCard extends LitElement {
             this.plot = { width: chart.clientWidth, height: chart.clientHeight };
         }
         this.trackWidth = card.querySelector<HTMLElement>(".track")?.clientWidth ?? this.trackWidth;
-        const segments = card.querySelector<HTMLElement>(".segments");
-        if (segments) {
-            this.segmentsShow = this.fitSegments(segments);
-        }
+        fitSegments(card);
         if (isLine(this.config) && card.querySelector(".look-line")) {
             const fit = measureLine(card, this.lineFit);
             if (fit.rest !== this.lineFit.rest) {
                 this.lineFit = fit;
             }
         }
-    }
-
-    /**
-     * What the segments show, from the names' widths, which stay measurable while hidden. The segments are equally wide, so
-     * the widest name decides, and the chosen one's bolder name is counted for every one, so choosing changes nothing.
-     */
-    private fitSegments(segments: HTMLElement): SegmentsShow {
-        const names = [...segments.querySelectorAll<HTMLElement>(".segment-name")].map((name) => name.scrollWidth);
-        const room = segments.clientWidth / names.length - SEGMENT.padding;
-        const widest = Math.max(...names) * SEGMENT.bold;
-        return widest + SEGMENT.icon <= room ? "both" : widest <= room ? "names" : "icons";
     }
 
     // ---- Formats ----
@@ -1335,9 +1346,7 @@ export class ResmedMyairSleepCard extends LitElement {
     }
 
     private today(): string {
-        return new Intl.DateTimeFormat("en-CA", { timeZone: this.zone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(
-            new Date(),
-        );
+        return dateFormat("en-CA", { timeZone: this.zone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     }
 
     /** A limit with the decimals it was set with, two at the most. */
@@ -1355,9 +1364,9 @@ export class ResmedMyairSleepCard extends LitElement {
                 : format === "24"
                   ? "h23"
                   : format === "system"
-                    ? new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle
+                    ? dateFormat(undefined, { hour: "numeric" }).resolvedOptions().hourCycle
                     : undefined;
-        return new Intl.DateTimeFormat(this.language(), {
+        return dateFormat(this.language(), {
             timeZone: this.zone(),
             hour: "2-digit",
             minute: "2-digit",
@@ -1366,26 +1375,22 @@ export class ResmedMyairSleepCard extends LitElement {
     }
 
     private dayLabel(date: string): string {
-        return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", day: "numeric", month: "numeric" }).format(
-            new Date(`${date}T00:00:00Z`),
-        );
+        return dateFormat(this.language(), { timeZone: "UTC", day: "numeric", month: "numeric" }).format(new Date(`${date}T00:00:00Z`));
     }
 
     private weekdayLabel(date: string): string {
-        return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
+        return dateFormat(this.language(), { timeZone: "UTC", weekday: "short" }).format(new Date(`${date}T00:00:00Z`));
     }
 
     private monthLabel(date: string): string {
-        return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", month: "long", year: "numeric" }).format(
-            new Date(`${date}T00:00:00Z`),
-        );
+        return dateFormat(this.language(), { timeZone: "UTC", month: "long", year: "numeric" }).format(new Date(`${date}T00:00:00Z`));
     }
 
     private number(value: number | undefined, decimals: number): string {
         if (value === undefined) {
             return "–";
         }
-        return new Intl.NumberFormat(numberLocale(this.hass, this.language()), {
+        return numberFormat(numberLocale(this.hass, this.language()), {
             minimumFractionDigits: decimals,
             maximumFractionDigits: decimals,
             useGrouping: this.hass?.locale?.number_format !== "none",

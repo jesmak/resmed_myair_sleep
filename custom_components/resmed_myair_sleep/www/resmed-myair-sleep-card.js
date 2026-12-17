@@ -596,61 +596,6 @@ function r5(r6) {
   return n4({ ...r6, state: true, attribute: false });
 }
 
-// src/actions.ts
-var HOLD_MS = 500;
-var DOUBLE_TAP_MS = 250;
-function hasAction(action) {
-  return action !== void 0 && action.action !== "none";
-}
-function isTappable(config) {
-  return config.tap_action === void 0 || hasAction(config.tap_action) || hasAction(config.hold_action) || hasAction(config.double_tap_action);
-}
-var GestureDetector = class {
-  constructor(config, fire) {
-    this.config = config;
-    this.fire = fire;
-    this.held = false;
-  }
-  pointerDown(event) {
-    this.held = false;
-    clearTimeout(this.holdTimer);
-    if (event.button === 0 && hasAction(this.config()?.hold_action)) {
-      this.holdTimer = setTimeout(() => {
-        this.held = true;
-        this.fire("hold");
-      }, HOLD_MS);
-    }
-  }
-  pointerUp() {
-    clearTimeout(this.holdTimer);
-  }
-  click() {
-    if (this.held) {
-      this.held = false;
-      return;
-    }
-    if (!hasAction(this.config()?.double_tap_action)) {
-      this.fire("tap");
-      return;
-    }
-    if (this.tapTimer !== void 0) {
-      clearTimeout(this.tapTimer);
-      this.tapTimer = void 0;
-      this.fire("double_tap");
-      return;
-    }
-    this.tapTimer = setTimeout(() => {
-      this.tapTimer = void 0;
-      this.fire("tap");
-    }, DOUBLE_TAP_MS);
-  }
-  dispose() {
-    clearTimeout(this.holdTimer);
-    clearTimeout(this.tapTimer);
-    this.tapTimer = void 0;
-  }
-};
-
 // src/list-size.ts
 var ROW_PX = 56;
 var ROW_GAP_PX = 8;
@@ -690,8 +635,15 @@ var ROOM_CHARTS = ["bins", "scatter"];
 var METRICS = ["ahi", "usage", "leak", "score"];
 var ROOMS = ["temperature", "humidity"];
 var LINES = ["none", ...ROOMS];
+var DEFAULT_ICON = "mdi:weather-night";
 var DEFAULT_DAYS = 90;
 var DEFAULT_CALENDAR_DAYS = 360;
+function iconOf(config) {
+  return String(config.icon ?? DEFAULT_ICON).trim();
+}
+function colorsIcon(config) {
+  return (config.view ?? "last_night") === "last_night" && !isLine(config) && iconOf(config) !== "";
+}
 function metricsOf(config) {
   return METRICS.filter((metric) => config.metrics?.includes(metric) ?? true);
 }
@@ -735,7 +687,7 @@ function titleOf(config, fallback) {
   return config.title === void 0 || config.title === null ? fallback : String(config.title).trim();
 }
 function hasHeader(config) {
-  return config.view !== "nights" || hasCalendar(config) || Boolean(config.icon) || titleOf(config, "-") !== "";
+  return config.view !== "nights" || hasCalendar(config) || iconOf(config) !== "" || titleOf(config, "-") !== "";
 }
 function listMost(config) {
   return (config.list_rows ?? DEFAULT_LIST_ROWS) * ROW_STEP_PX;
@@ -814,10 +766,10 @@ function roundTop(value) {
   return nice * power * 4;
 }
 function barChart(bars, options) {
-  const { goal, dates, line } = options;
+  const { goal, dates: dates2, line } = options;
   const hovered = bars.findIndex((bar) => bar.date === options.hovered);
   const width = options.width - BORDER;
-  const plot = options.height - BORDER - (dates ? AXIS : 0);
+  const plot = options.height - BORDER - (dates2 ? AXIS : 0);
   const values = bars.flatMap((bar) => bar.value === void 0 ? [] : [bar.value]);
   const { cut = Infinity } = options;
   const top = roundTop(Math.max(1, ...values.filter((value) => value <= cut), goal ? goal.value * 1.25 : 0));
@@ -848,8 +800,8 @@ function barChart(bars, options) {
                           ><span class="look-plate number right" style="bottom: ${NUMBER_GAP}px">${line.label(scale.low)}</span>` : A}
             ${options.legend ?? A}
         </div>
-        ${dates ? b2`<svg width=${options.width} height=${AXIS}>
-                      ${[...dates].map(([index, label]) => axisLabel(index * slot + slot / 2 + 1, options.width, AXIS - 4, label))}
+        ${dates2 ? b2`<svg width=${options.width} height=${AXIS}>
+                      ${[...dates2].map(([index, label]) => axisLabel(index * slot + slot / 2 + 1, options.width, AXIS - 4, label))}
                   </svg>` : A}`;
 }
 function cutMark(x2, y3, width, color) {
@@ -927,6 +879,28 @@ function scatter(points, options) {
 
 // src/const.ts
 var CARD_VERSION = "2.0.0";
+
+// src/format.ts
+var dates = /* @__PURE__ */ new Map();
+var numbers = /* @__PURE__ */ new Map();
+function dateFormat(locale, options) {
+  const key = JSON.stringify([locale, options]);
+  let format = dates.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat(locale, options);
+    dates.set(key, format);
+  }
+  return format;
+}
+function numberFormat(locale, options) {
+  const key = JSON.stringify([locale, options]);
+  let format = numbers.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, options);
+    numbers.set(key, format);
+  }
+  return format;
+}
 
 // src/data.ts
 var DEFAULT_LIMITS = { ahi_limit: 5, leak_limit: 24, usage_hours: 4 };
@@ -1022,7 +996,7 @@ function placeOfHour(hour) {
   return (Math.min(to, Math.max(from, hour)) - from) / (to - from) * 100;
 }
 function hourOfNight(iso, date, timeZone) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  const parts = dateFormat("en-CA", {
     timeZone,
     year: "numeric",
     month: "2-digit",
@@ -1049,15 +1023,15 @@ function monthDays(month, windowStart) {
   const week = addDays(windowStart, -weekday(windowStart));
   const from = windowStart > first && week > first ? week : first;
   const length = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
-  const dates = Array.from({ length: length - Number(from.slice(8)) + 1 }, (_2, index) => addDays(from, index));
-  return { blanks: weekday(from), dates };
+  const dates2 = Array.from({ length: length - Number(from.slice(8)) + 1 }, (_2, index) => addDays(from, index));
+  return { blanks: weekday(from), dates: dates2 };
 }
 
 // src/editor-parts.ts
-function helperOf(text, name) {
+function helperOf(text, name, title = "") {
   const key = `editor.${name}_helper`;
   const helper = text(key);
-  return helper === key ? void 0 : helper;
+  return helper === key ? void 0 : helper.replace("{title}", () => title);
 }
 function dropdown(name, values, text) {
   return {
@@ -1071,18 +1045,6 @@ function layoutField(layouts, text) {
 }
 function listRowsField(held) {
   return held ? [] : [{ name: "list_rows", selector: { number: { min: 1, max: 20, step: 1, mode: "box" } } }];
-}
-function interactionsSection() {
-  return {
-    type: "expandable",
-    name: "interactions",
-    flatten: true,
-    schema: [
-      { name: "tap_action", selector: { ui_action: { default_action: "more-info" } } },
-      { name: "hold_action", selector: { ui_action: { default_action: "none" } } },
-      { name: "double_tap_action", selector: { ui_action: { default_action: "none" } } }
-    ]
-  };
 }
 var TYPING_MS = 350;
 function typedOnly(after, before, texts) {
@@ -1116,7 +1078,8 @@ var en_default = {
   common: {
     name: "ResMed myAir Sleep",
     description: "A CPAP's last night, how the nights have gone, and AHI against the bedroom's temperature and humidity",
-    no_nights: "No nights yet.",
+    no_nights: "No nights yet",
+    close: "Close",
     duration: "{hours} h {minutes} min",
     hours: "h",
     minutes: "min"
@@ -1154,7 +1117,7 @@ var en_default = {
     humidity: "Humidity",
     none: "No line",
     nights: "{count} nights",
-    empty: "No night has the bedroom's temperature or humidity yet.",
+    empty: "No night has the bedroom's temperature or humidity yet",
     average_ahi: "average AHI",
     ahi_nights: "avg AHI \xB7 nights",
     range_ahi: "range",
@@ -1172,6 +1135,7 @@ var en_default = {
     title: "Title",
     title_helper: "Left empty, the title shown is the view's name. If a space is set as its content, the title is hidden. With no title and no icon the whole header is hidden, unless it says something else too.",
     icon: "Icon",
+    icon_color: "Colour the icon by state",
     night_arrows: "Arrows to earlier nights",
     metrics: "Details shown",
     metrics_layout: "How they are shown",
@@ -1205,19 +1169,15 @@ var en_default = {
     limits: "Limits for the colours",
     ahi_limit: "AHI is good below",
     leak_limit: "Leak is good below (L/min)",
-    usage_hours: "Usage is good from (h)",
-    interactions: "Interactions",
-    tap_action: "Tap",
-    hold_action: "Hold",
-    double_tap_action: "Double tap"
+    usage_hours: "Usage is good from (h)"
   },
   error: {
     removed_options: "These options are no longer used, {options}. Remove them. The README's upgrade section has more.",
-    invalid_configuration: "Choose a sensor of ResMed myAir Sleep",
     invalid_option: "Unknown value in {options}",
-    entity_not_found: "Sensor {entity} isn't found",
-    not_supported: "{entity} isn't a sensor of ResMed myAir Sleep",
-    fetch_failed: "The nights couldn't be fetched. Trying again in a minute."
+    no_entity: "Select a ResMed myAir sensor in the card's settings",
+    not_found: "Sensor not found",
+    wrong_entity: "The selected sensor is not a ResMed myAir sensor",
+    unavailable: "The nights are not available right now"
   }
 };
 
@@ -1226,7 +1186,8 @@ var fi_default = {
   common: {
     name: "ResMed myAir -uni",
     description: "CPAP-laitteen viime y\xF6, \xF6iden kehitys ja AHI:n vaihtelu makuuhuoneen l\xE4mp\xF6tilan ja kosteuden mukaan",
-    no_nights: "Ei viel\xE4 \xF6it\xE4.",
+    no_nights: "Ei viel\xE4 \xF6it\xE4",
+    close: "Sulje",
     duration: "{hours} h {minutes} min",
     hours: "h",
     minutes: "min"
@@ -1264,7 +1225,7 @@ var fi_default = {
     humidity: "Kosteus",
     none: "Ei viivaa",
     nights: "{count} y\xF6t\xE4",
-    empty: "Yhdelt\xE4k\xE4\xE4n y\xF6lt\xE4 ei ole viel\xE4 makuuhuoneen l\xE4mp\xF6tilaa tai kosteutta.",
+    empty: "Yhdelt\xE4k\xE4\xE4n y\xF6lt\xE4 ei ole viel\xE4 makuuhuoneen l\xE4mp\xF6tilaa tai kosteutta",
     average_ahi: "keskim\xE4\xE4r\xE4inen AHI",
     ahi_nights: "ka. AHI \xB7 \xF6it\xE4",
     range_ahi: "vaihteluv\xE4li",
@@ -1282,6 +1243,7 @@ var fi_default = {
     title: "Otsikko",
     title_helper: "Tyhj\xE4ksi j\xE4tettyn\xE4 otsikkona n\xE4ytet\xE4\xE4n n\xE4kym\xE4n nimi. Jos sis\xE4ll\xF6ksi asetetaan v\xE4lily\xF6nti, otsikko piilotetaan. Ilman otsikkoa ja kuvaketta koko otsikkorivi piilotetaan, jos siin\xE4 ei ole muuta tietoa.",
     icon: "Kuvake",
+    icon_color: "V\xE4rit\xE4 kuvake tilan mukaan",
     night_arrows: "Nuolet aiempiin \xF6ihin",
     metrics: "N\xE4ytett\xE4v\xE4t tiedot",
     metrics_layout: "Tietojen esitys",
@@ -1315,19 +1277,15 @@ var fi_default = {
     limits: "V\xE4rien rajat",
     ahi_limit: "AHI on hyv\xE4 alle",
     leak_limit: "Vuoto on hyv\xE4 alle (L/min)",
-    usage_hours: "K\xE4ytt\xF6 on hyv\xE4 v\xE4hint\xE4\xE4n (h)",
-    interactions: "Toiminnot",
-    tap_action: "Napautus",
-    hold_action: "Pitk\xE4 painallus",
-    double_tap_action: "Kaksoisnapautus"
+    usage_hours: "K\xE4ytt\xF6 on hyv\xE4 v\xE4hint\xE4\xE4n (h)"
   },
   error: {
     removed_options: "N\xE4m\xE4 asetukset eiv\xE4t ole en\xE4\xE4 k\xE4yt\xF6ss\xE4, {options}. Poista ne. Lis\xE4tietoja README:n p\xE4ivitysosiosta.",
-    invalid_configuration: "Valitse ResMed myAir -laitteen anturi",
     invalid_option: "Tuntematon arvo asetuksessa {options}",
-    entity_not_found: "Anturia {entity} ei l\xF6ydy",
-    not_supported: "{entity} ei ole ResMed myAir -laitteen anturi",
-    fetch_failed: "\xD6iden haku ep\xE4onnistui. Uusi yritys minuutin kuluttua."
+    no_entity: "Valitse ResMed myAir -laitteen anturi kortin asetuksista",
+    not_found: "Anturia ei l\xF6ydy",
+    wrong_entity: "Valittu anturi ei ole ResMed myAir -laitteen anturi",
+    unavailable: "\xD6iden tiedot eiv\xE4t ole juuri nyt saatavilla"
   }
 };
 
@@ -1369,6 +1327,8 @@ function browserLanguage() {
 var DEFAULTS = {
   view: "last_night",
   layout: "full",
+  icon: DEFAULT_ICON,
+  icon_color: true,
   night_arrows: false,
   metrics_layout: "chooser",
   room_chart: "bins",
@@ -1422,13 +1382,14 @@ function configFromForm(data, before) {
   } else {
     delete config.calendars;
   }
+  config.icon ?? (config.icon = "");
   for (const [key, value] of Object.entries(DEFAULTS)) {
     if (config[key] === value) {
       delete config[key];
     }
   }
   for (const [key, value] of Object.entries(config)) {
-    if (value === void 0 || value === null || value === "") {
+    if (value === void 0 || value === null || value === "" && key !== "icon") {
       delete config[key];
     }
   }
@@ -1488,6 +1449,7 @@ function schema(config, text) {
     { name: "title", selector: { text: {} } },
     // The line's disc holds the score.
     ...isLine(config) ? [] : [{ name: "icon", selector: { icon: {} } }],
+    ...colorsIcon(config) ? [{ name: "icon_color", selector: { boolean: {} } }] : [],
     { name: "entity", required: true, selector: { entity: { filter: [{ integration: "resmed_myair_sleep" }] } } },
     ...viewSchema(config, text),
     ...list ? listRowsField(heightStyle(config, "grid") !== "") : [],
@@ -1496,14 +1458,13 @@ function schema(config, text) {
       type: "expandable",
       flatten: true,
       schema: [number("ahi_limit", 0.5), number("leak_limit", 1), number("usage_hours", 0.5)]
-    },
-    ...lastNight ? [interactionsSection()] : []
+    }
   ];
 }
 var ResmedMyairSleepCardEditor = class extends i4 {
   constructor() {
     super(...arguments);
-    this.config = { type: "custom:resmed-myair-sleep-card", entity: "" };
+    this.config = { type: "custom:resmed-myair-sleep-card" };
     this.typing = new Typing(this, () => this.send());
   }
   setConfig(config) {
@@ -1624,10 +1585,10 @@ function markFade(part) {
 }
 var onScroll = (event) => markFade(event.currentTarget);
 var ScrollFade = class {
-  constructor(host, parts, indicator) {
+  constructor(host, parts, hidesBar = () => false) {
     this.host = host;
     this.parts = parts;
-    this.indicator = indicator;
+    this.hidesBar = hidesBar;
     /** Each followed part with the children whose size it watches. */
     this.followed = /* @__PURE__ */ new Map();
     this.resized = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver((entries) => {
@@ -1656,8 +1617,8 @@ var ScrollFade = class {
     }
   }
   follow() {
-    const indicator = this.indicator();
-    const now = new Set(indicator === "scrollbar" ? [] : this.parts());
+    const hidesBar = this.hidesBar();
+    const now = new Set(this.parts());
     for (const part of [...this.followed.keys()]) {
       if (!now.has(part)) {
         this.forget(part);
@@ -1669,7 +1630,7 @@ var ScrollFade = class {
         this.resized?.observe(part);
       }
       part.classList.add("fades");
-      part.classList.toggle("scroll-hidden", indicator === "fade");
+      part.classList.toggle("scroll-hidden", hidesBar);
       const before = this.followed.get(part) ?? [];
       const children = [...part.children];
       before.filter((child) => !children.includes(child)).forEach((child) => this.resized?.unobserve(child));
@@ -1749,7 +1710,7 @@ var lookScroll = /* @__PURE__ */ (() => i`
         overflow-y: auto;
         scrollbar-gutter: stable;
         scrollbar-color: auto;
-        --look-before-bar: max(6px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
+        --look-before-bar: max(4px, (var(--look-pad, 16px) - var(--look-bar, 0px)) / 2);
         margin-inline-end: calc(-1 * (var(--look-before-bar) + var(--look-bar, 0px)));
         padding-inline-end: var(--look-before-bar);
     }
@@ -1819,6 +1780,120 @@ var lookPills = /* @__PURE__ */ (() => i`
         }
     }
 `)();
+var lookSegments = /* @__PURE__ */ (() => i`
+    .look-segments {
+        flex: none;
+        display: flex;
+        box-sizing: border-box;
+        height: 28px;
+        border: 1px solid var(--divider-color);
+        border-radius: 14px;
+        overflow: hidden;
+    }
+
+    .look-segment {
+        flex: 1 1 0;
+        min-width: 0;
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        padding: 0 4px;
+        border: 0;
+        background: none;
+        font: inherit;
+        font-size: 12px;
+        line-height: 16px;
+        white-space: nowrap;
+        color: var(--secondary-text-color);
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-segment ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-segment-count {
+        flex: none;
+        font-weight: 600;
+        color: var(--primary-text-color);
+    }
+
+    .look-segment.on,
+    .look-segment.on .look-segment-count {
+        color: var(--primary-color);
+    }
+
+    .look-segment.on {
+        font-weight: 500;
+        background: color-mix(in srgb, var(--primary-color) 14%, transparent);
+    }
+
+    .look-segment .look-segment-count.look-warns {
+        color: var(--warning-color, #ffa600);
+    }
+
+    .look-segments.look-names ha-icon {
+        display: none;
+    }
+
+    /* Out of the way but laid out, so it can still be measured. */
+    .look-segments.look-icons .look-segment-name {
+        position: absolute;
+        visibility: hidden;
+    }
+
+    .look-segment:focus-visible {
+        outline: 2px solid var(--primary-color);
+        outline-offset: -2px;
+        border-radius: 14px;
+    }
+
+    @media (hover: hover) {
+        .look-segment:not(.on):hover {
+            color: var(--primary-text-color);
+        }
+    }
+`)();
+function segments(choices, chosen, pick) {
+  return b2`<div class="look-segments" role="group">
+        ${choices.map(
+    ({ value, name, icon, count, warns }) => b2`<button
+                    type="button"
+                    class="look-segment ${value === chosen ? "on" : ""}"
+                    aria-pressed=${value === chosen ? "true" : "false"}
+                    aria-label=${count === void 0 ? name : `${name} ${count}`}
+                    @click=${() => pick(value)}
+                >
+                    <ha-icon icon=${icon}></ha-icon>
+                    <span class="look-segment-name">${name}</span>
+                    ${count === void 0 ? A : b2`<b class="look-segment-count ${warns ? "look-warns" : ""}">${count}</b>`}
+                </button>`
+  )}
+    </div>`;
+}
+var SEGMENT = { gap: 4, icon: 20, padding: 12, bold: 1.04 };
+function fitSegments(root) {
+  for (const control of root.querySelectorAll(".look-segments")) {
+    const all = [...control.querySelectorAll(".look-segment")];
+    if (!all.length || !control.clientWidth) continue;
+    const name = (segment) => segment.querySelector(".look-segment-name");
+    const widest = Math.max(
+      ...all.map((segment) => {
+        const count = segment.querySelector(".look-segment-count");
+        return name(segment).scrollWidth * SEGMENT.bold + (count ? count.offsetWidth + SEGMENT.gap : 0);
+      })
+    );
+    const room = control.clientWidth / all.length - SEGMENT.padding;
+    const icons = widest > room;
+    control.classList.toggle("look-icons", icons);
+    control.classList.toggle("look-names", !icons && widest + SEGMENT.icon > room);
+    for (const segment of all) segment.title = icons ? name(segment).textContent : "";
+  }
+}
 var lookLine = /* @__PURE__ */ (() => i`
     .look-line {
         display: flex;
@@ -2040,6 +2115,208 @@ var lookTip = /* @__PURE__ */ (() => i`
         display: none;
     }
 `)();
+var PROBLEM_ICONS = {
+  /** Nothing has been chosen in the card's settings yet. */
+  setup: "mdi:cog-outline",
+  /** What is chosen doesn't exist, or the card can't draw it. */
+  missing: "mdi:help-circle-outline",
+  /** It exists, but has no data right now. */
+  unavailable: "mdi:cloud-off-outline"
+};
+var IDS_GAP_PX = 6;
+var IDS_EDGE_PX = 8;
+var lookMessage = /* @__PURE__ */ (() => i`
+    .look-message {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--secondary-text-color);
+        --mdc-icon-size: 20px;
+    }
+
+    .look-message > ha-icon {
+        flex: none;
+        display: flex;
+    }
+
+    .look-message-text {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .look-header + .look-message:not(.look-middle) {
+        margin-top: 8px;
+    }
+
+    .look-message.look-middle {
+        flex: 1 1 auto;
+        box-sizing: border-box;
+        justify-content: center;
+        text-align: center;
+    }
+
+    .look-message.look-middle:not(.look-beside) {
+        flex-direction: column;
+        gap: 6px;
+        --mdc-icon-size: 24px;
+    }
+
+    .look-plot > .look-message.look-middle {
+        position: absolute;
+        inset: 0;
+        padding: 0 12px;
+    }
+
+    /* Beside its icon the text has one line, and the button after it stays whole. */
+    .look-message.look-beside .look-message-text {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .look-message.look-beside .look-message-words {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A 24 px target that leaves the line 18 px high. */
+    .look-ids-button {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 24px;
+        height: 24px;
+        margin: -3px 0;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        vertical-align: middle;
+        line-height: 0;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+        --mdc-icon-size: 16px;
+    }
+
+    .look-ids-button ha-icon {
+        display: flex;
+    }
+
+    .look-ids-button.look-pinned {
+        background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+    }
+
+    .look-ids-button:focus-visible {
+        outline: 2px solid var(--primary-color);
+    }
+
+    @media (hover: hover) {
+        .look-ids-button:hover {
+            background: color-mix(in srgb, var(--secondary-text-color) 16%, transparent);
+        }
+    }
+
+    /* The tooltip's box, in the top layer, where no card clips it. */
+    .look-ids {
+        position: fixed;
+        inset: auto;
+        margin: 0;
+        box-sizing: border-box;
+        max-width: calc(100vw - 16px);
+        padding: 6px 8px;
+        border-radius: 8px;
+        border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.25));
+        background: var(--card-background-color, #fff);
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+        color: var(--primary-text-color);
+        font-size: 11px;
+        line-height: 15px;
+        text-align: start;
+        overflow-wrap: anywhere;
+        user-select: text;
+    }
+`)();
+var shownIds;
+function hideIds() {
+  shownIds?.togglePopover(false);
+}
+function showIds(button) {
+  const popup = button.nextElementSibling;
+  popup.togglePopover(true);
+  const at = button.getBoundingClientRect();
+  const { offsetWidth: width, offsetHeight: height } = popup;
+  const left = Math.min(at.left + at.width / 2 - width / 2, window.innerWidth - width - IDS_EDGE_PX);
+  const above2 = at.top - IDS_GAP_PX - height;
+  popup.style.left = `${Math.max(left, IDS_EDGE_PX)}px`;
+  popup.style.top = `${above2 >= IDS_EDGE_PX ? above2 : at.bottom + IDS_GAP_PX}px`;
+  shownIds = popup;
+  window.addEventListener("scroll", hideIds, true);
+}
+function enterIds(event) {
+  const button = event.currentTarget;
+  button.popoverTargetElement = button.nextElementSibling;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) showIds(button);
+}
+function leaveIds(event) {
+  const button = event.currentTarget;
+  if (event.pointerType === "mouse" && !button.classList.contains("look-pinned")) {
+    button.nextElementSibling.togglePopover(false);
+  }
+}
+function pinIds(event) {
+  event.preventDefault();
+  event.stopPropagation();
+  const button = event.currentTarget;
+  if (button.classList.toggle("look-pinned")) showIds(button);
+  else button.nextElementSibling.togglePopover(false);
+}
+function closingIds(event) {
+  if (event.newState !== "closed") return;
+  const popup = event.currentTarget;
+  popup.previousElementSibling?.classList.remove("look-pinned");
+  if (shownIds === popup) {
+    shownIds = void 0;
+    window.removeEventListener("scroll", hideIds, true);
+  }
+}
+function idsInfo(ids) {
+  return b2`<button
+            class="look-ids-button"
+            type="button"
+            aria-label=${ids.join(", ")}
+            @pointerenter=${enterIds}
+            @pointerleave=${leaveIds}
+            @click=${pinIds}
+        >
+            <ha-icon icon="mdi:information-outline"></ha-icon>
+        </button>
+        <div class="look-ids" popover="auto" @beforetoggle=${closingIds} @click=${(event) => event.stopPropagation()}>
+            ${ids.map((id) => b2`<div>${id}</div>`)}
+        </div>`;
+}
+function message(classes, icon, text, ids) {
+  return b2`<div class="look-message ${classes}">
+        <ha-icon icon=${icon}></ha-icon>
+        <div class="look-message-text">
+            <span class="look-message-words" title=${classes.includes("look-beside") ? text : A}>${text}</span>
+            ${ids.length ? idsInfo(ids) : A}
+        </div>
+    </div>`;
+}
+function problem(kind, text, { ids = [], beside = false } = {}) {
+  return message(beside ? "look-middle look-beside" : "look-middle", PROBLEM_ICONS[kind], text, ids);
+}
+function nothingToShow(icon, text, { middle = false, beside = false } = {}) {
+  return message(`${middle ? "look-middle" : ""} ${middle && beside ? "look-beside" : ""}`.trim(), icon, text, []);
+}
 var DIALOG_MIN_PX = 320;
 var DIALOG_EDGE_PX = 8;
 var lookDialog = /* @__PURE__ */ (() => i`
@@ -2049,6 +2326,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
         margin: 0;
         box-sizing: border-box;
         flex-direction: column;
+        /* The browser's own limit leaves a dialog narrower than its card in a narrow window. */
+        max-width: none;
         max-height: min(70vh, 480px);
         border: 1px solid var(--ha-card-border-color, var(--divider-color, #e0e0e0));
         border-radius: var(--ha-card-border-radius, 12px);
@@ -2071,6 +2350,31 @@ var lookDialog = /* @__PURE__ */ (() => i`
         background: rgba(0, 0, 0, 0.2);
     }
 
+    /* A dialog over a whole card dims that card alone. The backdrop stays, clear, as it takes the clicks beside it. */
+    .look-dims {
+        position: relative;
+    }
+
+    .look-dims dialog::backdrop {
+        background: none;
+    }
+
+    .look-dims:has(dialog:modal)::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        border-radius: inherit;
+        background: rgba(0, 0, 0, 0.6);
+        animation: look-dim-in var(--ha-animation-duration-normal, 250ms) ease;
+    }
+
+    @keyframes look-dim-in {
+        from {
+            opacity: 0;
+        }
+    }
+
     @keyframes look-dialog-in {
         from {
             opacity: 0;
@@ -2079,7 +2383,8 @@ var lookDialog = /* @__PURE__ */ (() => i`
     }
 
     @media (prefers-reduced-motion: reduce) {
-        .look-dialog {
+        .look-dialog,
+        .look-dims:has(dialog:modal)::after {
             animation: none;
         }
     }
@@ -2099,6 +2404,8 @@ var cardStyles = [
   lookHeader,
   lookScroll,
   lookPills,
+  lookSegments,
+  lookMessage,
   lookLine,
   lookPlot,
   lookTip,
@@ -2142,15 +2449,9 @@ var cardStyles = [
         ha-card > * {
             flex: none;
         }
-        .message {
-            font-size: 13px;
-            color: var(--secondary-text-color);
-        }
-        ha-card.line > .message {
-            padding: 16px 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+        /* The card's own gap is between them already. */
+        .look-header + .look-message:not(.look-middle) {
+            margin-top: 0;
         }
         .muted {
             color: var(--secondary-text-color);
@@ -2210,56 +2511,26 @@ var cardStyles = [
             cursor: default;
         }
 
-        /* The control that chooses what the whole card shows. */
-        .segments {
-            display: flex;
-            height: 28px;
-            box-sizing: border-box;
-            border: 1px solid var(--divider-color);
-            border-radius: 14px;
-            overflow: hidden;
-        }
-        .segment {
-            flex: 1 1 0;
-            min-width: 0;
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 4px;
-            padding: 0 4px;
+        .close {
+            flex: none;
+            display: grid;
+            place-items: center;
+            width: 40px;
+            height: 40px;
+            margin: -4px -8px -4px 0;
+            padding: 0;
             border: none;
+            border-radius: 50%;
             background: none;
-            font: inherit;
-            font-size: 12px;
-            line-height: 16px;
-            white-space: nowrap;
             color: var(--secondary-text-color);
+            line-height: 0;
             cursor: pointer;
-            --mdc-icon-size: 16px;
+            --mdc-icon-size: 20px;
         }
-        .segment ha-icon {
-            display: flex;
-        }
-        .segment.on {
-            color: var(--primary-color);
-            font-weight: 500;
-            background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-        }
-        /* Out of the flow, but still laid out, so its width can be measured. */
-        .segments.icons .segment-name {
-            position: absolute;
-            visibility: hidden;
-        }
+        .close:focus-visible,
         .arrow:focus-visible {
             outline: 2px solid var(--primary-color);
             outline-offset: 1px;
-        }
-        /* Inside the control, which clips. An outer ring would lose its sides. */
-        .segment:focus-visible {
-            outline: 2px solid var(--primary-color);
-            outline-offset: -2px;
-            border-radius: 14px;
         }
 
         /* Last night: the score's ring beside the night, whose track is level with the ring's centre. */
@@ -2490,6 +2761,9 @@ var cardStyles = [
             flex: 1 1 0;
             min-height: 0;
             overflow: hidden;
+        }
+        .look-plot.empty {
+            height: 100%;
         }
         svg {
             display: block;
@@ -2741,11 +3015,13 @@ var cardStyles = [
 
         @media (hover: hover) {
             .arrow:not(:disabled):hover,
+            .close:hover,
+            .look-line.tap:hover,
             .ring.tap:hover {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .arrow:not(:disabled):hover,
-            .segment:not(.on):hover,
+            .close:hover,
             .legend button:hover {
                 color: var(--primary-text-color);
             }
@@ -2770,13 +3046,13 @@ var NARROW_PX = 400;
 var SESSION_TEXT = { character: 6, rest: 16 };
 var RING = { size: 46, line: 4 };
 var POINTS = { usage: 70, ahi: 5, mask: 5, leak: 20 };
-var SEGMENT = { icon: 20, padding: 12, bold: 1.04 };
 var TIP = { edge: 4, edges: 14, line: 15 };
 var LEVEL_COLORS = {
   good: "var(--sleep-good)",
   high: "var(--sleep-high)",
   bad: "var(--sleep-bad)"
 };
+var NO_NIGHTS_ICON = "mdi:bed-empty";
 var ROOM_COLORS = { temperature: "var(--sleep-temperature)", humidity: "var(--sleep-humidity)" };
 var ICONS = {
   ahi: "mdi:lungs",
@@ -2811,10 +3087,8 @@ var ResmedMyairSleepCard = class extends i4 {
     this.narrow = false;
     this.plot = { width: 0, height: 0 };
     this.trackWidth = 0;
-    this.segmentsShow = "both";
     this.lineFit = { rest: "words", label: true };
     this.resizes = typeof ResizeObserver === "undefined" ? void 0 : new ResizeObserver(() => this.measure());
-    this.gestures = /* @__PURE__ */ new Map();
     this.openDialog = () => {
       const dialog = this.renderRoot.querySelector("dialog");
       const line = this.renderRoot.querySelector("ha-card");
@@ -2896,11 +3170,7 @@ var ResmedMyairSleepCard = class extends i4 {
         this.tip = void 0;
       }
     };
-    new ScrollFade(
-      this,
-      () => this.renderRoot.querySelectorAll(".look-scroll"),
-      () => "both"
-    );
+    new ScrollFade(this, () => this.renderRoot.querySelectorAll(".look-scroll"));
   }
   static getConfigElement() {
     return document.createElement("resmed-myair-sleep-card-editor");
@@ -2913,9 +3183,6 @@ var ResmedMyairSleepCard = class extends i4 {
     const fail = (key, replacements) => {
       throw new Error(this.text(`error.${key}`, replacements));
     };
-    if (!config?.entity || typeof config.entity !== "string") {
-      fail("invalid_configuration");
-    }
     const removed = [...REMOVED_OPTIONS2.filter((option) => option in config), ...removedOptions(config)];
     if (removed.length) {
       fail("removed_options", { options: removed.join(", ") });
@@ -2925,6 +3192,8 @@ var ResmedMyairSleepCard = class extends i4 {
     const positive = (value) => typeof value === "number" && value > 0;
     const whole = (value) => positive(value) && Number.isInteger(value);
     const valid = {
+      entity: (value) => typeof value === "string",
+      icon_color: (value) => typeof value === "boolean",
       view: oneOf(VIEWS),
       layout: oneOf(LAYOUTS),
       metrics_layout: oneOf(METRICS_LAYOUTS),
@@ -2968,7 +3237,7 @@ var ResmedMyairSleepCard = class extends i4 {
   }
   getGridOptions() {
     const config = this.config;
-    const columns = { columns: 12, min_columns: 12 };
+    const columns = { columns: 12, min_columns: 12, max_columns: 12 };
     if (!config) {
       return columns;
     }
@@ -2991,10 +3260,7 @@ var ResmedMyairSleepCard = class extends i4 {
     this.stopFollowing();
     this.resizes?.disconnect();
     this.observed = void 0;
-    for (const gestures of this.gestures.values()) {
-      gestures.dispose();
-    }
-    this.gestures.clear();
+    this.renderRoot.querySelector("dialog[open]")?.close();
     if (this.retry !== void 0) {
       window.clearTimeout(this.retry);
       this.retry = void 0;
@@ -3013,10 +3279,9 @@ var ResmedMyairSleepCard = class extends i4 {
     if (!this.hass || !this.config) {
       return A;
     }
-    const config = this.config;
-    const line = isLine(config);
-    const message = !this.hass.states[config.entity] ? this.text("error.entity_not_found", { entity: config.entity }) : this.error ?? (this.nights && !this.nights.length ? this.text("common.no_nights") : void 0);
-    const body = message !== void 0 ? b2`<div class="message">${message}</div>` : !this.nights ? A : line ? this.line(this.nights) : this.content(this.view(), this.nights);
+    const line = isLine(this.config);
+    const trouble = this.trouble(line);
+    const body = trouble ? line ? b2`<div class="look-line look-line-inset">${trouble}</div>` : b2`${this.ownHeader()} ${trouble}` : this.nights ? this.shown(line, this.nights) : A;
     return b2`
             <ha-card
                 class="${this.narrow ? "narrow" : ""} ${line ? "line" : ""}"
@@ -3025,9 +3290,45 @@ var ResmedMyairSleepCard = class extends i4 {
                 @pointerdown=${this.point}
                 @pointerleave=${this.unpoint}
             >
-                ${body} ${this.tooltip()}
+                ${body} ${trouble ? A : this.tooltip()}
             </ha-card>
+            ${line ? b2`<dialog
+                          class="look-dialog"
+                          aria-label=${this.lineTitle()}
+                          @close=${this.dialogClosed}
+                          @click=${this.dialogClick}
+                      ></dialog>` : A}
         `;
+  }
+  /** What keeps the card from showing anything: no sensor chosen, one that is gone or isn't a machine's, or no answer. */
+  trouble(beside) {
+    const entity = this.config?.entity;
+    if (!entity) {
+      return problem("setup", this.text("error.no_entity"), { beside });
+    }
+    const ids = [entity];
+    if (!this.hass?.states[entity]) {
+      return problem("missing", this.text("error.not_found"), { ids, beside });
+    }
+    if (this.error === "wrong") {
+      return problem("missing", this.text("error.wrong_entity"), { ids, beside });
+    }
+    return this.error ? problem("unavailable", this.text("error.unavailable"), { beside }) : void 0;
+  }
+  shown(line, nights) {
+    if (nights.length) {
+      return line ? this.line(nights) : this.content(this.view(), nights);
+    }
+    const none = nothingToShow(NO_NIGHTS_ICON, this.text("common.no_nights"));
+    return line ? b2`<div class="look-line look-line-inset">${none}</div>` : b2`${this.head(this.viewTitle())} ${none}`;
+  }
+  /** The title the view has without one of its own. */
+  viewTitle() {
+    const view = this.view();
+    return view === "nights" ? this.nightsTitle() : this.text(`view.${view}`);
+  }
+  lineTitle() {
+    return titleOf(this.config ?? {}, "") || this.text("view.last_night");
   }
   updated(changed) {
     void this.fetch();
@@ -3068,10 +3369,10 @@ var ResmedMyairSleepCard = class extends i4 {
         return;
       }
       if (error?.code === "not_found") {
-        this.error = this.text("error.not_supported", { entity });
+        this.error = "wrong";
         return;
       }
-      this.error = this.text("error.fetch_failed");
+      this.error = "unavailable";
       this.retry = window.setTimeout(() => {
         this.retry = void 0;
         this.fetchedFor = void 0;
@@ -3079,14 +3380,19 @@ var ResmedMyairSleepCard = class extends i4 {
       }, RETRY);
     }
   }
-  /** The card's sensor and the other sensors of its machine, found through its device in the registry. */
+  /**
+   * The card's sensor and the other sensors of its machine, found through its device in the registry. They are looked up
+   * again only when the registry changes, as it can have thousands of entities and this is asked at every state change.
+   */
   deviceEntities() {
     const entity = this.config?.entity ?? "";
-    const device = this.hass?.entities?.[entity]?.device_id;
-    if (!device) {
-      return [entity];
+    const entities = this.hass?.entities;
+    if (this.machine?.entity !== entity || this.machine.entities !== entities) {
+      const device = entities?.[entity]?.device_id;
+      const ids = device ? Object.values(entities ?? {}).flatMap((entry) => entry?.device_id === device ? [entry.entity_id] : []) : [entity];
+      this.machine = { entity, entities, ids };
     }
-    return Object.values(this.hass?.entities ?? {}).flatMap((entry) => entry && entry.device_id === device ? [entry.entity_id] : []);
+    return this.machine.ids;
   }
   // ---- Settings ----
   view() {
@@ -3145,39 +3451,50 @@ var ResmedMyairSleepCard = class extends i4 {
     }
     return this.config?.room_chart === "scatter" ? this.scatterView(nights) : this.binsView(nights);
   }
-  /** The card's header. A `state` colour goes on the icon. */
+  /** The card's header. The icon takes a `state` colour unless the configuration switches it off. */
   head(own, aside = "", state) {
     const config = this.config;
     if (!hasHeader(config)) {
       return A;
     }
+    const title = titleOf(config, own);
     return b2`<div class="look-header">
-            ${config.icon ? b2`<div class="look-disc" style=${state ? `--look-state: ${state}` : A}>
-                          <ha-icon icon=${config.icon}></ha-icon>
-                      </div>` : A}
-            <span class="look-title">${titleOf(config, own)}</span
-            >${typeof aside === "string" ? aside ? b2`<span class="aside">${aside}</span>` : A : aside}
+            ${this.disc(iconOf(config), config.icon_color === false ? void 0 : state)}
+            <span class="look-title" title=${title}>${title}</span
+            >${typeof aside === "string" ? aside ? b2`<span class="aside">${aside}</span>` : A : aside}${this.closeButton()}
         </div>`;
+  }
+  disc(icon, state) {
+    return icon ? b2`<div class="look-disc" style=${state ? `--look-state: ${state}` : A}><ha-icon icon=${icon}></ha-icon></div>` : A;
+  }
+  /** The header over a problem, with only the icon and the title that the configuration itself has, and a dialog's button. */
+  ownHeader() {
+    const title = titleOf(this.config ?? {}, "");
+    const icon = this.config?.icon?.trim() ?? "";
+    return title || icon || this.inDialog() ? b2`<div class="look-header">
+                  ${this.disc(icon)} <span class="look-title" title=${title || A}>${title}</span> ${this.closeButton()}
+              </div>` : A;
+  }
+  /** Whether this is the whole card in a line's dialog, which then has the dialog's close button in its header. */
+  inDialog() {
+    return this.hasAttribute("in-dialog");
+  }
+  closeButton() {
+    const label = this.text("common.close");
+    return this.inDialog() ? b2`<button class="close" title=${label} aria-label=${label} @click=${() => this.closest("dialog")?.close()}>
+                  <ha-icon icon="mdi:close"></ha-icon>
+              </button>` : A;
   }
   /** The control that chooses what the whole card shows, when there is something to choose. */
   segments(options, chosen, pick, label) {
     if (options.length < 2) {
       return A;
     }
-    return b2`<div class="segments ${this.segmentsShow}" role="group">
-            ${options.map(
-      (value) => b2`<button
-                        class="segment ${value === chosen ? "on" : ""}"
-                        aria-pressed=${value === chosen}
-                        aria-label=${label(value)}
-                        title=${this.segmentsShow === "icons" ? label(value) : A}
-                        @click=${() => pick(value)}
-                    >
-                        ${this.segmentsShow === "names" ? A : b2`<ha-icon icon=${ICONS[value]}></ha-icon>`}
-                        <span class="segment-name">${label(value)}</span>
-                    </button>`
-    )}
-        </div>`;
+    return segments(
+      options.map((value) => ({ value, name: label(value), icon: ICONS[value] })),
+      chosen,
+      pick
+    );
   }
   metricSegments() {
     return this.segments(
@@ -3363,28 +3680,27 @@ var ResmedMyairSleepCard = class extends i4 {
       return mark === "high" || mark === "bad" ? mark : void 0;
     };
     const usage = this.value("usage", metricValue(night, "usage"));
-    const title = titleOf(this.config, this.text("view.last_night")) || this.text("view.last_night");
     return b2`<div
-                class="look-line look-line-inset tap look-fit-${this.lineFit.rest}"
-                role="button"
-                tabindex="0"
-                aria-haspopup="dialog"
-                aria-label="${title}, ${this.text("metric.score")} ${this.number(score, 0)}, ${usage}"
-                @click=${this.openDialog}
-                @keydown=${(event) => {
+            class="look-line look-line-inset tap look-fit-${this.lineFit.rest}"
+            role="button"
+            tabindex="0"
+            aria-haspopup="dialog"
+            aria-label="${this.lineTitle()}, ${this.text("metric.score")} ${this.number(score, 0)}, ${usage}"
+            @click=${this.openDialog}
+            @keydown=${(event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         this.openDialog();
       }
     }}
+        >
+            <span class="look-disc score ${(score ?? 0) > 99 ? "wide" : ""}" style="--look-state: ${this.color("score", score)}"
+                ><span
+                    >${this.number(score, 0)}${score === void 0 ? A : b2`<small>${this.text("last.points_short")}</small>`}</span
+                ></span
             >
-                <span class="look-disc score ${(score ?? 0) > 99 ? "wide" : ""}" style="--look-state: ${this.color("score", score)}"
-                    ><span
-                        >${this.number(score, 0)}${score === void 0 ? A : b2`<small>${this.text("last.points_short")}</small>`}</span
-                    ></span
-                >
-                <span class="look-line-main">${usage}</span>
-                ${lineRest(
+            <span class="look-line-main">${usage}</span>
+            ${lineRest(
       [
         {
           long: `${this.text("metric.ahi")} ${this.number(night.ahi, 1)}`,
@@ -3401,65 +3717,39 @@ var ResmedMyairSleepCard = class extends i4 {
       ],
       this.lineFit
     )}
-            </div>
-            <dialog class="look-dialog" aria-label=${title} @close=${this.dialogClosed} @click=${this.dialogClick}></dialog>`;
+        </div>`;
   }
   stopFollowing() {
     window.removeEventListener("resize", this.place);
     window.removeEventListener("scroll", this.place, true);
   }
-  // ---- Tap, hold and double tap ----
+  // ---- The figures' own sensors ----
   /** The machine's sensor with a translation key, or undefined for one that is disabled or not there. */
   sensor(key) {
     return this.deviceEntities().find((id) => this.hass?.entities?.[id]?.translation_key === key && this.hass.states[id]);
   }
-  /** A part that stands for a sensor, which takes the gestures, or the part alone when there is nothing to open. */
+  /** A part that stands for a sensor, which a tap opens, or the part alone when there is nothing to open. */
   tappable(key, content, part, label) {
-    const entity = this.sensor(key);
-    if (!entity || !isTappable(this.config ?? {})) {
+    const entityId = this.sensor(key);
+    if (!entityId) {
       return b2`<div class=${part} aria-label=${label ?? A}>${content}</div>`;
     }
-    const gestures = this.gesturesFor(entity);
+    const open = () => this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
     return b2`<div
             class="${part} tap"
             role="button"
             tabindex="0"
             aria-label=${label ?? A}
-            @pointerdown=${(event) => gestures.pointerDown(event)}
-            @pointerup=${() => gestures.pointerUp()}
-            @pointercancel=${() => gestures.pointerUp()}
-            @pointerleave=${() => gestures.pointerUp()}
-            @click=${() => gestures.click()}
+            @click=${open}
             @keydown=${(event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
-        gestures.click();
+        open();
       }
     }}
         >
             ${content}
         </div>`;
-  }
-  gesturesFor(entity) {
-    let detector = this.gestures.get(entity);
-    if (!detector) {
-      detector = new GestureDetector(
-        () => this.config,
-        (gesture) => this.act(entity, gesture)
-      );
-      this.gestures.set(entity, detector);
-    }
-    return detector;
-  }
-  act(entity, gesture) {
-    const { tap_action, hold_action, double_tap_action } = this.config ?? {};
-    this.dispatchEvent(
-      new CustomEvent("hass-action", {
-        detail: { config: { entity, tap_action, hold_action, double_tap_action }, action: gesture },
-        bubbles: true,
-        composed: true
-      })
-    );
   }
   // ---- The nights ----
   /** The nights of the window, each as a bar of the figure, coloured by its level. */
@@ -3565,7 +3855,7 @@ var ResmedMyairSleepCard = class extends i4 {
     const months = [...new Set(days.map(({ date }) => date.slice(0, 7)))].reverse();
     const weekdays = Array.from(
       { length: 7 },
-      (_2, index) => new Intl.DateTimeFormat(this.language(), { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + index)))
+      (_2, index) => dateFormat(this.language(), { weekday: "narrow", timeZone: "UTC" }).format(new Date(Date.UTC(2024, 0, 1 + index)))
     );
     const cell = (date) => {
       if (!byDate.has(date)) {
@@ -3585,11 +3875,11 @@ var ResmedMyairSleepCard = class extends i4 {
             <div class="months look-scroll" @scroll=${this.unpoint}>
                 ${months.map((month) => {
       const first = `${month}-01`;
-      const { blanks, dates } = monthDays(month, days[0]?.date ?? first);
+      const { blanks, dates: dates2 } = monthDays(month, days[0]?.date ?? first);
       return b2`<div class="month">
                         <div class="month-name">${this.monthLabel(first)}</div>
                         <div class="grid">${weekdays.map((day) => b2`<div class="weekday">${day}</div>`)}</div>
-                        <div class="grid">${Array.from({ length: blanks }, () => b2`<div></div>`)} ${dates.map(cell)}</div>
+                        <div class="grid">${Array.from({ length: blanks }, () => b2`<div></div>`)} ${dates2.map(cell)}</div>
                     </div>`;
     })}
             </div>
@@ -3624,7 +3914,7 @@ var ResmedMyairSleepCard = class extends i4 {
     return b2`
             ${this.head(this.text("view.room"), this.text("room.nights", { count: String(points.length) }))} ${this.roomSegments()}
             <div class="chart">
-                ${!points.length ? b2`<div class="message">${this.text("room.empty")}</div>` : this.plot.width ? scatter(
+                ${!points.length ? b2`<div class="look-plot empty">${nothingToShow(ICONS[room], this.text("room.empty"), { middle: true })}</div>` : this.plot.width ? scatter(
       points.map((night) => ({
         date: night.date,
         x: night[room],
@@ -3676,7 +3966,7 @@ var ResmedMyairSleepCard = class extends i4 {
                                       </div>`
     )}
                           </div>
-                      </div>` : b2`<div class="message">${this.text("room.empty")}</div>`}
+                      </div>` : nothingToShow(ICONS[room], this.text("room.empty"))}
         `;
   }
   /** A night's values for the figures asked, or that it wasn't used. */
@@ -3763,9 +4053,9 @@ var ResmedMyairSleepCard = class extends i4 {
     return metric === "usage" ? "h" : metric === "leak" ? "L/min" : void 0;
   }
   /** About five dates under the bars, by the bars' index. */
-  dateLabels(dates) {
-    const step = Math.max(1, Math.ceil(dates.length / Math.max(2, Math.floor(this.plot.width / 70))));
-    return new Map(dates.flatMap((date, index) => index % step === 0 ? [[index, this.dayLabel(date)]] : []));
+  dateLabels(dates2) {
+    const step = Math.max(1, Math.ceil(dates2.length / Math.max(2, Math.floor(this.plot.width / 70))));
+    return new Map(dates2.flatMap((date, index) => index % step === 0 ? [[index, this.dayLabel(date)]] : []));
   }
   // ---- Measuring ----
   /**
@@ -3784,10 +4074,7 @@ var ResmedMyairSleepCard = class extends i4 {
       this.plot = { width: chart.clientWidth, height: chart.clientHeight };
     }
     this.trackWidth = card.querySelector(".track")?.clientWidth ?? this.trackWidth;
-    const segments = card.querySelector(".segments");
-    if (segments) {
-      this.segmentsShow = this.fitSegments(segments);
-    }
+    fitSegments(card);
     if (isLine(this.config) && card.querySelector(".look-line")) {
       const fit = measureLine(card, this.lineFit);
       if (fit.rest !== this.lineFit.rest) {
@@ -3795,24 +4082,12 @@ var ResmedMyairSleepCard = class extends i4 {
       }
     }
   }
-  /**
-   * What the segments show, from the names' widths, which stay measurable while hidden. The segments are equally wide, so
-   * the widest name decides, and the chosen one's bolder name is counted for every one, so choosing changes nothing.
-   */
-  fitSegments(segments) {
-    const names = [...segments.querySelectorAll(".segment-name")].map((name) => name.scrollWidth);
-    const room = segments.clientWidth / names.length - SEGMENT.padding;
-    const widest = Math.max(...names) * SEGMENT.bold;
-    return widest + SEGMENT.icon <= room ? "both" : widest <= room ? "names" : "icons";
-  }
   // ---- Formats ----
   zone() {
     return this.hass?.locale?.time_zone === "server" ? this.hass.config?.time_zone : void 0;
   }
   today() {
-    return new Intl.DateTimeFormat("en-CA", { timeZone: this.zone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(
-      /* @__PURE__ */ new Date()
-    );
+    return dateFormat("en-CA", { timeZone: this.zone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(/* @__PURE__ */ new Date());
   }
   /** A limit with the decimals it was set with, two at the most. */
   limit(value) {
@@ -3822,8 +4097,8 @@ var ResmedMyairSleepCard = class extends i4 {
   /** A time by the profile's clock. "system" follows the browser's own locale, as Home Assistant itself does. */
   time(iso) {
     const format = this.hass?.locale?.time_format;
-    const hourCycle = format === "12" ? "h12" : format === "24" ? "h23" : format === "system" ? new Intl.DateTimeFormat(void 0, { hour: "numeric" }).resolvedOptions().hourCycle : void 0;
-    return new Intl.DateTimeFormat(this.language(), {
+    const hourCycle = format === "12" ? "h12" : format === "24" ? "h23" : format === "system" ? dateFormat(void 0, { hour: "numeric" }).resolvedOptions().hourCycle : void 0;
+    return dateFormat(this.language(), {
       timeZone: this.zone(),
       hour: "2-digit",
       minute: "2-digit",
@@ -3831,23 +4106,19 @@ var ResmedMyairSleepCard = class extends i4 {
     }).format(new Date(iso));
   }
   dayLabel(date) {
-    return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", day: "numeric", month: "numeric" }).format(
-      /* @__PURE__ */ new Date(`${date}T00:00:00Z`)
-    );
+    return dateFormat(this.language(), { timeZone: "UTC", day: "numeric", month: "numeric" }).format(/* @__PURE__ */ new Date(`${date}T00:00:00Z`));
   }
   weekdayLabel(date) {
-    return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", weekday: "short" }).format(/* @__PURE__ */ new Date(`${date}T00:00:00Z`));
+    return dateFormat(this.language(), { timeZone: "UTC", weekday: "short" }).format(/* @__PURE__ */ new Date(`${date}T00:00:00Z`));
   }
   monthLabel(date) {
-    return new Intl.DateTimeFormat(this.language(), { timeZone: "UTC", month: "long", year: "numeric" }).format(
-      /* @__PURE__ */ new Date(`${date}T00:00:00Z`)
-    );
+    return dateFormat(this.language(), { timeZone: "UTC", month: "long", year: "numeric" }).format(/* @__PURE__ */ new Date(`${date}T00:00:00Z`));
   }
   number(value, decimals) {
     if (value === void 0) {
       return "\u2013";
     }
-    return new Intl.NumberFormat(numberLocale(this.hass, this.language()), {
+    return numberFormat(numberLocale(this.hass, this.language()), {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
       useGrouping: this.hass?.locale?.number_format !== "none"
@@ -3919,9 +4190,6 @@ __decorateClass([
 __decorateClass([
   r5()
 ], ResmedMyairSleepCard.prototype, "trackWidth", 2);
-__decorateClass([
-  r5()
-], ResmedMyairSleepCard.prototype, "segmentsShow", 2);
 __decorateClass([
   r5()
 ], ResmedMyairSleepCard.prototype, "lineFit", 2);

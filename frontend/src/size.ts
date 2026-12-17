@@ -4,7 +4,7 @@
  * follow the number of them there is, up to `list_rows`. A card that can show several figures is as high for each.
  */
 import { rowsHeight } from "./list-size";
-import { asCharts, hasBars, hasCalendar, isLine, metricsOf, roomsOf } from "./types";
+import { asCharts, hasBars, hasCalendar, iconOf, isLine, metricsOf, roomsOf } from "./types";
 import type { SleepCardConfig } from "./types";
 
 /** A row of a sections view with the gap under it, and the gap alone. */
@@ -50,7 +50,7 @@ export function titleOf(config: Pick<SleepCardConfig, "title">, fallback: string
  * date, the calendar's compliance, the count of nights in the room view.
  */
 export function hasHeader(config: SleepCardConfig): boolean {
-    return config.view !== "nights" || hasCalendar(config) || Boolean(config.icon) || titleOf(config, "-") !== "";
+    return config.view !== "nights" || hasCalendar(config) || iconOf(config) !== "" || titleOf(config, "-") !== "";
 }
 
 /** The part of the calendar or the ranges that scrolls, at most. */

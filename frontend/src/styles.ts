@@ -2,13 +2,15 @@
 import { css } from "lit";
 
 import { fadeStyles } from "./fade";
-import { lookDialog, lookHeader, lookLine, lookPills, lookPlot, lookScroll, lookTip } from "./look";
+import { lookDialog, lookHeader, lookLine, lookMessage, lookPills, lookPlot, lookScroll, lookSegments, lookTip } from "./look";
 import { AXIS, BIN, BINS_HEAD, PART_GAP, SMALL_GAP, SMALL_LABEL } from "./size";
 
 export const cardStyles = [
     lookHeader,
     lookScroll,
     lookPills,
+    lookSegments,
+    lookMessage,
     lookLine,
     lookPlot,
     lookTip,
@@ -52,15 +54,9 @@ export const cardStyles = [
         ha-card > * {
             flex: none;
         }
-        .message {
-            font-size: 13px;
-            color: var(--secondary-text-color);
-        }
-        ha-card.line > .message {
-            padding: 16px 12px;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+        /* The card's own gap is between them already. */
+        .look-header + .look-message:not(.look-middle) {
+            margin-top: 0;
         }
         .muted {
             color: var(--secondary-text-color);
@@ -120,56 +116,26 @@ export const cardStyles = [
             cursor: default;
         }
 
-        /* The control that chooses what the whole card shows. */
-        .segments {
-            display: flex;
-            height: 28px;
-            box-sizing: border-box;
-            border: 1px solid var(--divider-color);
-            border-radius: 14px;
-            overflow: hidden;
-        }
-        .segment {
-            flex: 1 1 0;
-            min-width: 0;
-            position: relative;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            gap: 4px;
-            padding: 0 4px;
+        .close {
+            flex: none;
+            display: grid;
+            place-items: center;
+            width: 40px;
+            height: 40px;
+            margin: -4px -8px -4px 0;
+            padding: 0;
             border: none;
+            border-radius: 50%;
             background: none;
-            font: inherit;
-            font-size: 12px;
-            line-height: 16px;
-            white-space: nowrap;
             color: var(--secondary-text-color);
+            line-height: 0;
             cursor: pointer;
-            --mdc-icon-size: 16px;
+            --mdc-icon-size: 20px;
         }
-        .segment ha-icon {
-            display: flex;
-        }
-        .segment.on {
-            color: var(--primary-color);
-            font-weight: 500;
-            background: color-mix(in srgb, var(--primary-color) 14%, transparent);
-        }
-        /* Out of the flow, but still laid out, so its width can be measured. */
-        .segments.icons .segment-name {
-            position: absolute;
-            visibility: hidden;
-        }
+        .close:focus-visible,
         .arrow:focus-visible {
             outline: 2px solid var(--primary-color);
             outline-offset: 1px;
-        }
-        /* Inside the control, which clips. An outer ring would lose its sides. */
-        .segment:focus-visible {
-            outline: 2px solid var(--primary-color);
-            outline-offset: -2px;
-            border-radius: 14px;
         }
 
         /* Last night: the score's ring beside the night, whose track is level with the ring's centre. */
@@ -400,6 +366,9 @@ export const cardStyles = [
             flex: 1 1 0;
             min-height: 0;
             overflow: hidden;
+        }
+        .look-plot.empty {
+            height: 100%;
         }
         svg {
             display: block;
@@ -651,11 +620,13 @@ export const cardStyles = [
 
         @media (hover: hover) {
             .arrow:not(:disabled):hover,
+            .close:hover,
+            .look-line.tap:hover,
             .ring.tap:hover {
                 background: color-mix(in srgb, var(--secondary-text-color) 12%, transparent);
             }
             .arrow:not(:disabled):hover,
-            .segment:not(.on):hover,
+            .close:hover,
             .legend button:hover {
                 color: var(--primary-text-color);
             }
