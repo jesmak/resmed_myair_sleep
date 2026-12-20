@@ -6,6 +6,7 @@
 import { LitElement, html, nothing } from "lit";
 import type { PropertyValues, TemplateResult } from "lit";
 import { property, state } from "lit/decorators.js";
+import { guard } from "lit/directives/guard.js";
 
 import { barChart, scatter, tooltipPosition } from "./charts";
 import type { Bar } from "./charts";
@@ -16,6 +17,7 @@ import {
     badOver,
     bins,
     compliance,
+    complianceEnd,
     cutOver,
     latestNight,
     level,
@@ -1051,18 +1053,20 @@ export class ResmedMyairSleepCard extends LitElement {
             </div>`;
         };
         return html`
-            ${this.head(this.nightsTitle(), this.text("calendar.compliance", { value: String(compliance(nights, windowEnd(nights, this.today()), limits)) }))}
+            ${this.head(this.nightsTitle(), this.text("calendar.compliance", { value: String(compliance(nights, complianceEnd(nights, this.today()), limits)) }))}
             ${this.metricSegments()}
             <div class="months look-scroll" @scroll=${this.unpoint}>
-                ${months.map((month) => {
-                    const first = `${month}-01`;
-                    const { blanks, dates } = monthDays(month, days[0]?.date ?? first);
-                    return html`<div class="month">
-                        <div class="month-name">${this.monthLabel(first)}</div>
-                        <div class="grid">${weekdays.map((day) => html`<div class="weekday">${day}</div>`)}</div>
-                        <div class="grid">${Array.from({ length: blanks }, () => html`<div></div>`)} ${dates.map(cell)}</div>
-                    </div>`;
-                })}
+                ${guard([nights, this.config, this.picked, this.today(), this.hass?.locale, this.hass?.language], () =>
+                    months.map((month) => {
+                        const first = `${month}-01`;
+                        const { blanks, dates } = monthDays(month, days[0]?.date ?? first);
+                        return html`<div class="month">
+                            <div class="month-name">${this.monthLabel(first)}</div>
+                            <div class="grid">${weekdays.map((day) => html`<div class="weekday">${day}</div>`)}</div>
+                            <div class="grid">${Array.from({ length: blanks }, () => html`<div></div>`)} ${dates.map(cell)}</div>
+                        </div>`;
+                    }),
+                )}
             </div>
             <div class="legend">${this.legendEntries(metric)}<span class="unused">${this.text("calendar.unused")}</span></div>
         `;

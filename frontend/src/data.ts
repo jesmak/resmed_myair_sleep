@@ -87,6 +87,18 @@ export function windowEnd(nights: Night[], today: string): string {
     return newest && newest > yesterday ? newest : yesterday;
 }
 
+/**
+ * The last day compliance counts, as the integration's sensor counts it: the newest night, but never tonight's, and the
+ * night before last when the newest is older, so a night myAir hasn't received yet doesn't count against it.
+ */
+export function complianceEnd(nights: Night[], today: string): string {
+    const beforeLast = addDays(today, -2);
+    const yesterday = addDays(today, -1);
+    const newest = nights.at(-1)?.date;
+    const end = newest && newest > beforeLast ? newest : beforeLast;
+    return end < yesterday ? end : yesterday;
+}
+
 /** The `days` days ending on `end`, oldest first, each with its night when one is stored. */
 export function nightsIn(nights: Night[], end: string, days: number): { date: string; night?: Night }[] {
     const byDate = new Map(nights.map((night) => [night.date, night]));

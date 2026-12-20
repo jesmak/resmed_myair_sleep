@@ -2001,9 +2001,9 @@ async def test_get_access_token_token_change_and_logging(
     mock_token_res = make_mock_aiohttp_response(json_value={"access_token": returned_token, "id_token": "idtoken"})
     session.post.return_value = make_mock_aiohttp_context_manager(mock_token_res)
 
-    # Patch error check to do nothing and always capture INFO logs
+    # Patch error check to do nothing and always capture DEBUG logs
     monkeypatch.setattr(MyAirAuthSession, "resmed_response_error_check", AsyncMock())
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.DEBUG):
         await client._auth._get_access_token()
 
     # Assert token updated only when expected
@@ -2086,3 +2086,94 @@ async def test_resmed_response_error_check_parsing_variants(resp_dict: dict[str,
     with pytest.raises(HttpProcessingError) as exc:
         await MyAirAuthSession.resmed_response_error_check("any_step", response, resp_dict)
     assert expected_substring in str(exc.value)
+
+
+def _refused(status: int, url: str = "https://resmed-ext-1.okta.com/api/v1/authn") -> AsyncMock:
+    """A request the session's raise_for_status turns into ClientResponseError before the body is read."""
+    from aiohttp import ClientResponseError, RequestInfo
+    from yarl import URL
+
+    info = RequestInfo(URL(url), "GET", CIMultiDict(), URL(url))
+    cm = AsyncMock()
+    cm.__aenter__ = AsyncMock(side_effect=ClientResponseError(info, (), status=status, message="Refused"))
+    cm.__aexit__ = AsyncMock(return_value=None)
+    return cm
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_password_is_an_authentication_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    """Okta answers a wrong username or password on /api/v1/authn with 401 E0000004."""
+    session.post.return_value = _refused(401)
+    with pytest.raises(AuthenticationError):
+        await RESTClient(config_na, session)._auth._authn_check()
+
+
+@pytest.mark.asyncio
+async def test_okta_failing_otherwise_is_no_authentication_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    from aiohttp import ClientResponseError
+
+    session.post.return_value = _refused(503)
+    with pytest.raises(ClientResponseError):
+        await RESTClient(config_na, session)._auth._authn_check()
+
+
+@pytest.mark.asyncio
+async def test_a_wrong_code_is_an_authentication_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    """Okta answers a wrong passcode on /api/v1/authn/factors/.../verify with 403 E0000068."""
+    session.post.return_value = _refused(403, "https://resmed-ext-1.okta.com/api/v1/authn/factors/emf0000/verify")
+    with pytest.raises(AuthenticationError):
+        await RESTClient(config_na, session)._auth._verify_mfa("123456")
+
+
+@pytest.mark.asyncio
+async def test_okta_failing_otherwise_on_the_code_is_no_authentication_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    from aiohttp import ClientResponseError
+
+    session.post.return_value = _refused(503, "https://resmed-ext-1.okta.com/api/v1/authn/factors/emf0000/verify")
+    with pytest.raises(ClientResponseError):
+        await RESTClient(config_na, session)._auth._verify_mfa("123456")
+
+
+@pytest.mark.asyncio
+async def test_a_refused_authorize_step_keeps_the_session_token_out_of_its_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    client = RESTClient(config_na, session)
+    client._auth._session_token = "session-secret-value"
+    session.get.return_value = _refused(400, "https://resmed-ext-1.okta.com/oauth2/authorize?sessionToken=session-secret-value")
+
+    with pytest.raises(HttpProcessingError) as raised:
+        await client._auth._get_access_token()
+
+    assert raised.value.code == 400
+    assert "session-secret-value" not in str(raised.value)
+    # Home Assistant prints a chained error in the traceback, a context included.
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
+def test_an_error_payload_is_redacted_in_the_error() -> None:
+    from custom_components.resmed_myair_sleep.client.auth import _safe_auth_log_payload
+
+    payload = {
+        "errors": [{"message": "Bad"}],
+        "stateToken": "state-secret-value",
+        "_embedded": {"user": {"profile": {"login": "matti.meikalainen@example.com", "firstName": "Matti", "locale": "fi"}}},
+    }
+
+    safe = _safe_auth_log_payload(payload)
+
+    assert "stateToken" not in safe
+    assert safe["_embedded"]["user"]["profile"] == {"login": "**REDACTED**", "firstName": "**REDACTED**", "locale": "fi"}
+
+
+@pytest.mark.asyncio
+async def test_an_unmapped_error_keeps_secrets_out_of_its_message() -> None:
+    response = MagicMock(spec=ClientResponse)
+    response.status = 400
+    response.headers = CIMultiDict()
+    resp_dict = {"errors": [{"message": "Bad"}], "sessionToken": "session-secret-value", "login": "matti.meikalainen@example.com"}
+
+    with pytest.raises(HttpProcessingError) as raised:
+        await MyAirAuthSession.resmed_response_error_check("authn", response, resp_dict)
+
+    assert "session-secret-value" not in str(raised.value)
+    assert "matti.meikalainen@example.com" not in str(raised.value)

@@ -13,7 +13,12 @@ from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
-from custom_components.resmed_myair_sleep.client.myair_client import AuthenticationError, ServiceUnavailableError, StaleSessionError
+from custom_components.resmed_myair_sleep.client.myair_client import (
+    AuthenticationError,
+    IncompleteAccountError,
+    ServiceUnavailableError,
+    StaleSessionError,
+)
 from custom_components.resmed_myair_sleep.const import (
     CONF_DEVICE_TOKEN,
     CONF_HUMIDITY_ENTITY,
@@ -49,10 +54,12 @@ async def test_setup_keeps_the_nights_with_the_rooms_conditions(recorder_mock, h
     freezer.move_to(UPLOAD + timedelta(minutes=10))
 
     entry.add_to_hass(hass)
-    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=make_client()):
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=make_client()) as rest:
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
 
+    # The client tells Okta's and myAir's refusals apart by the errors such a session raises.
+    assert rest.call_args.args[1]._raise_for_status is True
     night = entry.runtime_data.nights["2026-03-10"]
     assert datetime.fromisoformat(night["start"]) == START
     assert datetime.fromisoformat(night["end"]) == UPLOAD
@@ -157,6 +164,39 @@ async def test_a_refused_login_asks_for_reauth(hass: HomeAssistant, entry):
         await _coordinator(hass, entry, client)._async_update_data()
 
 
+async def test_myair_failing_with_a_status_is_an_update_that_failed(hass: HomeAssistant, entry):
+    from aiohttp import ClientResponseError, RequestInfo
+    from multidict import CIMultiDict
+    from yarl import URL
+
+    url = URL("https://graphql.example.com/graphql")
+    client = make_client()
+    client.get_user_device_data = AsyncMock(side_effect=ClientResponseError(RequestInfo(url, "POST", CIMultiDict(), url), (), status=502))
+    with pytest.raises(UpdateFailed, match="status 502"):
+        await _coordinator(hass, entry, client)._async_update_data()
+
+
+async def test_only_an_admin_imports_nights(recorder_mock, hass: HomeAssistant, entry, hass_read_only_user):
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+
+    entry = MockConfigEntry(domain=DOMAIN, unique_id="SN0001", data=entry.data, options={})
+    entry.add_to_hass(hass)
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=make_client()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(
+            DOMAIN,
+            "import_nights",
+            {"config_entry_id": entry.entry_id, "nights": [{"date": "2026-01-05", "usage_minutes": 390}]},
+            blocking=True,
+            context=Context(user_id=hass_read_only_user.id),
+        )
+    assert "2026-01-05" not in entry.runtime_data.nights
+
+
 async def test_an_outage_retries_after_its_end(hass: HomeAssistant, freezer, entry):
     freezer.move_to(UPLOAD)
     client = make_client()
@@ -182,4 +222,11 @@ async def test_a_dropped_session_logs_in_again_once(hass: HomeAssistant, entry):
 
     client.get_sleep_records = AsyncMock(side_effect=StaleSessionError("gone"))
     with pytest.raises(UpdateFailed):
+        await _coordinator(hass, entry, client)._async_update_data()
+
+
+async def test_an_account_whose_setup_isnt_finished_fails_the_update(hass: HomeAssistant, entry):
+    client = make_client()
+    client.get_user_device_data = AsyncMock(side_effect=IncompleteAccountError("badRequest: equipmentNotAssigned"))
+    with pytest.raises(UpdateFailed, match="equipmentNotAssigned"):
         await _coordinator(hass, entry, client)._async_update_data()

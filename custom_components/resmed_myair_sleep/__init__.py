@@ -13,6 +13,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.typing import ConfigType
 
@@ -55,8 +56,8 @@ IMPORT_SCHEMA = vol.Schema({vol.Required(ATTR_CONFIG_ENTRY_ID): cv.string, vol.R
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    hass.services.async_register(
-        DOMAIN, SERVICE_IMPORT_NIGHTS, _async_import_nights, schema=IMPORT_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    async_register_admin_service(
+        hass, DOMAIN, SERVICE_IMPORT_NIGHTS, _async_import_nights, schema=IMPORT_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     websocket_api.async_register_command(hass, _ws_nights)
     await async_serve_card(hass)

@@ -5,6 +5,7 @@ import {
     addDays,
     bins,
     compliance,
+    complianceEnd,
     cutOver,
     latestNight,
     level,
@@ -143,6 +144,14 @@ describe("the nights", () => {
     it("show the newest used night as last night, past a night without use", () => {
         expect(latestNight([night("2026-11-22"), night("2026-11-23", { usage_minutes: 0 })])?.date).toBe("2026-11-22");
         expect(latestNight([night("2026-11-23", { usage_minutes: 0 })])?.date).toBe("2026-11-23");
+    });
+
+    it("count compliance up to the day the integration's sensor does: never tonight, nor last night before it is in", () => {
+        expect(complianceEnd([night("2026-11-24")], "2026-11-24")).toBe("2026-11-23");
+        expect(complianceEnd([night("2026-11-23")], "2026-11-24")).toBe("2026-11-23");
+        expect(complianceEnd([night("2026-11-22")], "2026-11-24")).toBe("2026-11-22");
+        expect(complianceEnd([night("2026-11-10")], "2026-11-24")).toBe("2026-11-22");
+        expect(complianceEnd([], "2026-11-24")).toBe("2026-11-22");
     });
 
     it("count compliance over 30 days, a missing night as unused", () => {

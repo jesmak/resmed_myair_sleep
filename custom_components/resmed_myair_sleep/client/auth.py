@@ -13,7 +13,7 @@ from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import DefragResult, parse_qs, urldefrag
 
-from aiohttp import ClientResponse, ClientSession
+from aiohttp import ClientResponse, ClientResponseError, ClientSession
 from aiohttp.http_exceptions import HttpProcessingError
 from multidict import CIMultiDict
 
@@ -47,18 +47,22 @@ _AUTH_LOG_SECRET_KEYS: frozenset[str] = frozenset(
 
 
 def _safe_auth_log_payload(data: Any) -> Any:
-    """Remove auth-flow-only secret keys before debug logging.
+    """Remove auth-flow-only secret keys, and redact personal ones, before logging.
 
     Args:
         data (Any): Payload that may contain Okta or OAuth credentials.
 
     Returns:
-        Any: A copy with known secret-bearing fields omitted recursively.
+        Any: A copy with known secret-bearing fields omitted and personal ones redacted, recursively.
     """
+    return redact_dict(_without_auth_secrets(data))
+
+
+def _without_auth_secrets(data: Any) -> Any:
     if isinstance(data, Mapping):
-        return {key: _safe_auth_log_payload(value) for key, value in data.items() if key not in _AUTH_LOG_SECRET_KEYS}
+        return {key: _without_auth_secrets(value) for key, value in data.items() if key not in _AUTH_LOG_SECRET_KEYS}
     if isinstance(data, list):
-        return [_safe_auth_log_payload(value) for value in data]
+        return [_without_auth_secrets(value) for value in data]
     return data
 
 
@@ -353,8 +357,8 @@ class MyAirAuthSession:
         if self._access_token and not force and await self._is_access_token_active():
             return AUTHN_SUCCESS
         if force:
-            _LOGGER.info("Forcing fresh authentication")
-        _LOGGER.info("Starting Authentication")
+            _LOGGER.debug("Forcing fresh authentication")
+        _LOGGER.debug("Starting Authentication")
         status: str = await self._authn_check()
         if status == AUTH_NEEDS_MFA:
             self._uses_mfa = True
@@ -440,7 +444,7 @@ class MyAirAuthSession:
             self._cookie_dt = cookies.get("DT", self._cookie_dt)
         if cookies.get("sid") and cookies.get("sid") != self._cookie_sid:
             if self._cookie_sid is not None:
-                _LOGGER.info("Updating to new sid cookie")
+                _LOGGER.debug("Updating to new sid cookie")
             self._cookie_sid = cookies.get("sid", self._cookie_sid)
         _LOGGER.debug(
             "Updated ResMed auth cookie state: DT=%s, sid=%s",
@@ -492,7 +496,7 @@ class MyAirAuthSession:
             await self.resmed_response_error_check("introspect_query", introspect_res, introspect_dict)
 
         if introspect_dict.get("active") is True:
-            _LOGGER.info("Existing Access Token is already active. Reusing")
+            _LOGGER.debug("Existing Access Token is already active. Reusing")
             return True
         return False
 
@@ -546,7 +550,7 @@ class MyAirAuthSession:
                 error_message = f"Unable to parse error message. {type(e).__name__}: {e}"
             raise HttpProcessingError(
                 code=response.status,
-                message=f"{step} step: {error_message}. {resp_dict}",
+                message=f"{step} step: {error_message}. {_safe_auth_log_payload(resp_dict)}",
                 headers=CIMultiDict(response.headers),
             )
 
@@ -568,16 +572,22 @@ class MyAirAuthSession:
         _LOGGER.debug("[authn_check] headers: %s", redact_dict(self._json_headers))
         _LOGGER.debug("[authn_check] json_query: %s", redact_dict(json_query))
 
-        async with self._session.post(
-            authn_url,
-            headers=self._json_headers,
-            json=json_query,
-            cookies=self._cookies,
-        ) as authn_res:
-            _LOGGER.debug("[authn_check] authn_res status: %s", authn_res.status)
-            authn_dict: MutableMapping[str, Any] = await authn_res.json()
-            _LOGGER.debug("[authn_check] authn_dict: %s", _safe_auth_log_payload(authn_dict))
-            await self.resmed_response_error_check("authn", authn_res, authn_dict)
+        try:
+            async with self._session.post(
+                authn_url,
+                headers=self._json_headers,
+                json=json_query,
+                cookies=self._cookies,
+            ) as authn_res:
+                _LOGGER.debug("[authn_check] authn_res status: %s", authn_res.status)
+                authn_dict: MutableMapping[str, Any] = await authn_res.json()
+                _LOGGER.debug("[authn_check] authn_dict: %s", _safe_auth_log_payload(authn_dict))
+                await self.resmed_response_error_check("authn", authn_res, authn_dict)
+        except ClientResponseError as err:
+            # Okta answers a wrong username or password with 401 (E0000004), which the session raises before the body is read.
+            if err.status == 401:
+                raise AuthenticationError("Okta refused the username or password") from err
+            raise
         if "status" not in authn_dict:
             raise AuthenticationError("Cannot get status in authn step")
         status: str = authn_dict["status"]
@@ -593,7 +603,7 @@ class MyAirAuthSession:
             if "sessionToken" not in authn_dict:
                 raise AuthenticationError("Cannot get sessionToken in authn step")
             self._session_token = authn_dict["sessionToken"]
-            _LOGGER.info("Initial Auth Completed. Does not need MFA")
+            _LOGGER.debug("Initial Auth Completed. Does not need MFA")
         else:
             raise AuthenticationError(f"Unknown status in authn step: {status}")
         return status
@@ -630,7 +640,7 @@ class MyAirAuthSession:
             str: Okta status after code verification.
 
         Raises:
-            AuthenticationError: When Okta omits expected status or session data.
+            AuthenticationError: When Okta refuses the code, or omits expected status or session data.
         """
         json_query: dict[str, Any] = {
             "passCode": verification_code,
@@ -640,19 +650,25 @@ class MyAirAuthSession:
         _LOGGER.debug("[verify_mfa] headers: %s", redact_dict(self._json_headers))
         _LOGGER.debug("[verify_mfa] json payload prepared")
 
-        async with self._session.post(
-            self._mfa_url,
-            headers=self._json_headers,
-            json=json_query,
-            cookies=self._cookies,
-        ) as verify_mfa_res:
-            _LOGGER.debug("[verify_mfa] verify_mfa_res status: %s", verify_mfa_res.status)
-            verify_mfa_dict: MutableMapping[str, Any] = await verify_mfa_res.json()
-            _LOGGER.debug(
-                "[verify_mfa] verify_mfa_dict: %s",
-                _safe_auth_log_payload(verify_mfa_dict),
-            )
-            await self.resmed_response_error_check("verify_mfa", verify_mfa_res, verify_mfa_dict)
+        try:
+            async with self._session.post(
+                self._mfa_url,
+                headers=self._json_headers,
+                json=json_query,
+                cookies=self._cookies,
+            ) as verify_mfa_res:
+                _LOGGER.debug("[verify_mfa] verify_mfa_res status: %s", verify_mfa_res.status)
+                verify_mfa_dict: MutableMapping[str, Any] = await verify_mfa_res.json()
+                _LOGGER.debug(
+                    "[verify_mfa] verify_mfa_dict: %s",
+                    _safe_auth_log_payload(verify_mfa_dict),
+                )
+                await self.resmed_response_error_check("verify_mfa", verify_mfa_res, verify_mfa_dict)
+        except ClientResponseError as err:
+            # Okta answers a wrong passcode with 403 (E0000068), which the session raises before the body is read.
+            if err.status == 403:
+                raise AuthenticationError("Okta refused the code") from err
+            raise
         if "status" not in verify_mfa_dict:
             raise AuthenticationError("Cannot get status in verify_mfa step")
         status: str = verify_mfa_dict["status"]
@@ -703,17 +719,25 @@ class MyAirAuthSession:
             _safe_auth_log_payload(params_query),
         )
 
-        async with self._session.get(
-            authorize_url,
-            headers=self._json_headers,
-            allow_redirects=False,
-            params=params_query,
-            cookies=self._cookies,
-        ) as code_res:
-            _LOGGER.debug("[get_access_token] code_res status: %s", code_res.status)
-            location = code_res.headers.get("location")
-            if location is None:
-                raise ParsingError("Unable to get location from code_res")
+        failed_status: int | None = None
+        try:
+            async with self._session.get(
+                authorize_url,
+                headers=self._json_headers,
+                allow_redirects=False,
+                params=params_query,
+                cookies=self._cookies,
+            ) as code_res:
+                _LOGGER.debug("[get_access_token] code_res status: %s", code_res.status)
+                location = code_res.headers.get("location")
+                if location is None:
+                    raise ParsingError("Unable to get location from code_res")
+        except ClientResponseError as err:
+            # The error's text names the URL, and with it the session token, so it is raised outside the handler, where
+            # it isn't chained as the context either.
+            failed_status = err.status
+        if failed_status is not None:
+            raise HttpProcessingError(code=failed_status, message=f"authorize step answered with status {failed_status}")
         fragment: DefragResult = urldefrag(location)
         # Pull the code out of the location header fragment
         code_values: list[str] = parse_qs(fragment.fragment).get("code", [])
@@ -769,5 +793,5 @@ class MyAirAuthSession:
             access_token = token_dict.get("access_token")
             if access_token and self._access_token != access_token:
                 if self._access_token is not None:
-                    _LOGGER.info("Obtained new access token")
+                    _LOGGER.debug("Obtained new access token")
                 self._access_token = access_token

@@ -188,7 +188,7 @@ class RESTClient(MyAirClient):
         }
         """.replace("ONE_MONTH_AGO", one_month_ago).replace("DATE", today)
 
-        _LOGGER.info("Getting Sleep Records")
+        _LOGGER.debug("Getting Sleep Records")
         records_dict: MutableMapping[str, Any] = await self._gql_query("GetPatientSleepRecords", query, initial)
         _LOGGER.debug("[get_sleep_records] records_dict: %s", redact_dict(records_dict))
         data = _required_session_mapping(records_dict.get("data"), "Error getting Patient Sleep Records")
@@ -235,7 +235,7 @@ class RESTClient(MyAirClient):
         }
         """
 
-        _LOGGER.info("Getting User Device Data")
+        _LOGGER.debug("Getting User Device Data")
         records_dict: MutableMapping[str, Any] = await self._gql_query("getPatientWrapper", query, initial)
         _LOGGER.debug("[get_user_device_data] records_dict: %s", redact_dict(records_dict))
         data = _required_session_mapping(records_dict.get("data"), "Error getting User Device Data")

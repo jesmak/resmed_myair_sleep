@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from aiohttp import ClientResponseError
 from aiohttp.http_exceptions import HttpProcessingError
 from homeassistant.components.recorder import get_instance, history
 from homeassistant.config_entries import ConfigEntry
@@ -14,7 +15,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .client.myair_client import AuthenticationError, ParsingError, ServiceUnavailableError, StaleSessionError
+from .client.myair_client import AuthenticationError, IncompleteAccountError, ParsingError, ServiceUnavailableError, StaleSessionError
 from .client.rest_client import RESTClient
 from .const import CONF_HUMIDITY_ENTITY, CONF_TEMPERATURE_ENTITY, DOMAIN, OUTAGE_RETRY_MARGIN_S, STORAGE_VERSION, UPDATE_INTERVAL
 from .models import MyAirDevice
@@ -58,8 +59,12 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
                 if remaining > 0:
                     retry_after = remaining + OUTAGE_RETRY_MARGIN_S
             raise UpdateFailed(str(err), retry_after=retry_after) from err
+        except IncompleteAccountError as err:
+            raise UpdateFailed(f"myAir refuses the account until its setup is finished: {err}") from err
         except (ParsingError, HttpProcessingError) as err:
             raise UpdateFailed(f"myAir returned an unexpected response: {err}") from err
+        except ClientResponseError as err:
+            raise UpdateFailed(f"myAir answered with status {err.status}") from err
 
         self._device = device
         report = device.raw.get("lastSleepDataReportTime")

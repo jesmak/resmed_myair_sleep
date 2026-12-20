@@ -238,6 +238,22 @@ describe("the card", () => {
         expect(texts(one, ".look-title")).toEqual(["Usage"]);
     });
 
+    it("counts compliance as the sensor does, without last night before myAir has it", async () => {
+        // The 30 nights up to the night before last, all kept, on the morning last night isn't in yet.
+        const nights = Array.from({ length: 30 }, (_, index) => night(new Date(Date.UTC(2026, 7, 30 + index)).toISOString().slice(0, 10)));
+        const card = await draw({ view: "nights", metrics: ["usage"], calendars: ["usage"], calendar_days: 30 }, nights);
+        expect(texts(card, ".look-header")[0]).toContain("100 % kept");
+    });
+
+    it("draws the calendar's days once, not again for each day pointed at", async () => {
+        const card = await draw({ view: "nights", metrics: ["usage"], calendars: ["usage"], calendar_days: 30 });
+        const labels = vi.spyOn(card as unknown as { dayLabel: (date: string) => string }, "dayLabel");
+        card.shadowRoot!.querySelector(".day.hit")!.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+        await card.updateComplete;
+        expect(card.shadowRoot!.querySelector(".look-tip")).not.toBeNull();
+        expect(labels.mock.calls.length).toBeLessThan(3);
+    });
+
     it("says the limits set in the legend", async () => {
         const legend = async (config: Record<string, unknown>) =>
             texts(await draw({ view: "nights", calendar_days: 30, ...config, calendars: config.metrics }), ".legend > span");
