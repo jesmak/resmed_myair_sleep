@@ -2,10 +2,10 @@
 
 import logging
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
-from aiohttp import ClientResponseError
+from aiohttp import ClientError, ClientResponseError
 from aiohttp.http_exceptions import HttpProcessingError
 from homeassistant.components.recorder import get_instance, history
 from homeassistant.config_entries import ConfigEntry
@@ -17,9 +17,18 @@ from homeassistant.util import dt as dt_util
 
 from .client.myair_client import AuthenticationError, IncompleteAccountError, ParsingError, ServiceUnavailableError, StaleSessionError
 from .client.rest_client import RESTClient
-from .const import CONF_HUMIDITY_ENTITY, CONF_TEMPERATURE_ENTITY, DOMAIN, OUTAGE_RETRY_MARGIN_S, STORAGE_VERSION, UPDATE_INTERVAL
+from .const import (
+    CONF_HUMIDITY_ENTITY,
+    CONF_TEMPERATURE_ENTITY,
+    DOMAIN,
+    FIRST_SESSION_DAYS,
+    OUTAGE_RETRY_MARGIN_S,
+    SESSION_DAYS,
+    STORAGE_VERSION,
+    UPDATE_INTERVAL,
+)
 from .models import MyAirDevice
-from .nights import compliance, merge_records, set_end, summarize
+from .nights import Session, compliance, merge_records, read_sessions, set_end, summarize
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -44,6 +53,8 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._device: MyAirDevice | None = None
         self._report_time: datetime | None = None
+        self._session_days = FIRST_SESSION_DAYS
+        self._sessions_failed = False
 
     async def async_load(self) -> None:
         stored = await self._store.async_load()
@@ -70,7 +81,7 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
         report = device.raw.get("lastSleepDataReportTime")
         self._report_time = dt_util.as_local(parsed) if isinstance(report, str) and (parsed := dt_util.parse_datetime(report)) else None
 
-        changed = merge_records(self.nights, records, self._report_time)
+        changed = merge_records(self.nights, records, self._report_time, await self._fetch_sessions())
         for key in changed:
             await self._add_conditions(self.nights[key])
         if changed:
@@ -100,6 +111,28 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
             await self._connect(force=True)
             return await self.client.get_user_device_data(), await self.client.get_sleep_records()
 
+    async def _fetch_sessions(self) -> dict[str, Session]:
+        """Fetch the nights' sessions. A failure leaves the nights to the estimate, and is logged once until it passes."""
+        today = dt_util.now().date()
+        try:
+            days = await self.client.get_therapy_days(today - timedelta(days=self._session_days), today)
+        except (
+            AuthenticationError,
+            IncompleteAccountError,
+            ParsingError,
+            ServiceUnavailableError,
+            HttpProcessingError,
+            ClientError,
+            TimeoutError,
+        ) as err:
+            if not self._sessions_failed:
+                _LOGGER.warning("myAir didn't give the nights' start and end times, so they are estimated: %s", err)
+            self._sessions_failed = True
+            return {}
+        self._sessions_failed = False
+        self._session_days = SESSION_DAYS
+        return read_sessions(days)
+
     async def _connect(self, force: bool = False) -> None:
         try:
             await self.client.connect(force=force)
@@ -123,6 +156,9 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
                 history.state_changes_during_period, self.hass, start, end, entity_id, True
             )
             readings = [(state.last_changed, _number(state.state)) for state in states.get(entity_id, [])]
+            # A session the recorder no longer covers from its start would replace the night's condition with a part of it.
+            if night.get(kind) is not None and (not readings or readings[0][0] > start):
+                continue
             summary = summarize(readings, start, end)
             if summary is None:
                 continue
@@ -142,7 +178,7 @@ class SleepCoordinator(DataUpdateCoordinator[SleepData]):
             missing = {field: value for field, value in imported.items() if night.get(field) is None}
             if missing:
                 night.update(missing)
-                if "end" not in imported:
+                if night.get("end") is None:
                     set_end(night)
                 await self._add_conditions(night, keep=True)
                 changed += 1

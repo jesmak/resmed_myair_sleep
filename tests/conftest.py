@@ -82,6 +82,7 @@ def make_client() -> MagicMock:
             }
         )
     )
+    client.get_therapy_days = AsyncMock(return_value=[])
     client.get_sleep_records = AsyncMock(
         return_value=[
             MyAirSleepRecord.from_api(

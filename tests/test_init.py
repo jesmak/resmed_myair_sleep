@@ -10,12 +10,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
 from custom_components.resmed_myair_sleep.client.myair_client import (
     AuthenticationError,
     IncompleteAccountError,
+    ParsingError,
     ServiceUnavailableError,
     StaleSessionError,
 )
@@ -25,7 +27,9 @@ from custom_components.resmed_myair_sleep.const import (
     CONF_REGION,
     CONF_TEMPERATURE_ENTITY,
     DOMAIN,
+    FIRST_SESSION_DAYS,
     OUTAGE_RETRY_MARGIN_S,
+    SESSION_DAYS,
 )
 from custom_components.resmed_myair_sleep.coordinator import SleepCoordinator
 
@@ -230,3 +234,73 @@ async def test_an_account_whose_setup_isnt_finished_fails_the_update(hass: HomeA
     client.get_user_device_data = AsyncMock(side_effect=IncompleteAccountError("badRequest: equipmentNotAssigned"))
     with pytest.raises(UpdateFailed, match="equipmentNotAssigned"):
         await _coordinator(hass, entry, client)._async_update_data()
+
+
+def _therapy_day(day: str, start: datetime, end: datetime) -> dict:
+    return {
+        "date": day,
+        "therapyStatusEvents": [
+            {"eventType": "maskOn", "date": start.isoformat()},
+            {"eventType": "maskOff", "date": end.isoformat()},
+        ],
+    }
+
+
+async def test_a_corrected_session_takes_the_conditions_the_recorder_covers(recorder_mock, hass: HomeAssistant, freezer, entry):
+    client = make_client()
+    freezer.move_to(START - timedelta(hours=2))
+    hass.states.async_set("sensor.bedroom_temperature", "20.0")
+    await async_wait_recording_done(hass)
+    freezer.move_to(START + timedelta(hours=4))
+    hass.states.async_set("sensor.bedroom_temperature", "18.0")
+    await async_wait_recording_done(hass)
+    freezer.move_to(UPLOAD + timedelta(minutes=10))
+    entry.add_to_hass(hass)
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    night, older = coordinator.nights["2026-03-10"], coordinator.nights["2026-03-09"]
+    assert night["temperature"] == 19.0
+    older["temperature"] = 17.0
+
+    # The older night's session began before the recorder's first state.
+    client.get_therapy_days.return_value = [
+        _therapy_day("2026-03-10", START, START + timedelta(hours=5)),
+        _therapy_day("2026-03-09", START - timedelta(hours=8), START - timedelta(hours=1)),
+    ]
+    await coordinator.async_refresh()
+    assert night["temperature"] == 19.6
+    assert datetime.fromisoformat(older["end"]) == START - timedelta(hours=1)
+    assert older["temperature"] == 17.0
+
+
+async def test_an_import_keeps_the_end_myair_gave(recorder_mock, hass: HomeAssistant, entry):
+    client = make_client()
+    client.get_therapy_days.return_value = [_therapy_day("2026-03-09", START, UPLOAD)]
+    entry.add_to_hass(hass)
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=client):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    await entry.runtime_data.import_nights([{"date": "2026-03-09", "humidity": 50.0}])
+    assert datetime.fromisoformat(entry.runtime_data.nights["2026-03-09"]["end"]) == UPLOAD
+
+
+async def test_failing_therapy_events_leave_the_estimate(hass: HomeAssistant, freezer, entry, caplog):
+    freezer.move_to(UPLOAD)
+    today = dt_util.now().date()
+    client = make_client()
+    client.get_therapy_days = AsyncMock(side_effect=ParsingError("no events"))
+    coordinator = _coordinator(hass, entry, client)
+    for _ in range(2):
+        data = await coordinator._async_update_data()
+    assert datetime.fromisoformat(data.latest["end"]) == UPLOAD
+    assert caplog.text.count("so they are estimated: no events") == 1
+    client.get_therapy_days.assert_awaited_with(today - timedelta(days=FIRST_SESSION_DAYS), today)
+
+    # Only the first answer covers the longer time.
+    client.get_therapy_days = AsyncMock(return_value=[])
+    await coordinator._async_update_data()
+    client.get_therapy_days.assert_awaited_with(today - timedelta(days=FIRST_SESSION_DAYS), today)
+    await coordinator._async_update_data()
+    client.get_therapy_days.assert_awaited_with(today - timedelta(days=SESSION_DAYS), today)

@@ -1,2 +1,3 @@
+habluetooth<10
 pytest-homeassistant
 ruff

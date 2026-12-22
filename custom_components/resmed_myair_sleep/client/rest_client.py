@@ -246,3 +246,38 @@ class RESTClient(MyAirClient):
         device = dict(_required_mapping(devices[0], "Error getting User Device Data. Returned data is not a dict"))
         _LOGGER.debug("[get_user_device_data] device: %s", redact_dict(device))
         return MyAirDevice.from_api(device)
+
+    async def get_therapy_days(self, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+        """Fetch each night's timestamped therapy events.
+
+        Args:
+            start (dt.date): First night to fetch.
+            end (dt.date): Last night to fetch.
+
+        Returns:
+            list[dict[str, Any]]: Nights with their ``date`` and ``therapyStatusEvents``,
+                empty when myAir has none for the account.
+
+        Raises:
+            ParsingError: When the GraphQL response omits or malforms the nights.
+        """
+        query: str = f"""query GetDailyTherapyData {{
+            getPatientWrapper {{
+                dailyTherapyData(startDate: "{start.isoformat()}", endDate: "{end.isoformat()}") {{
+                    date
+                    therapyStatusEvents {{
+                        date
+                        eventType
+                    }}
+                }}
+            }}
+        }}
+        """
+
+        records_dict = await self._gql_query("GetDailyTherapyData", query)
+        data = _required_session_mapping(records_dict.get("data"), "Error getting Daily Therapy Data")
+        patient_wrapper = _required_session_mapping(data.get("getPatientWrapper"), "Error getting Daily Therapy Data")
+        days = patient_wrapper.get("dailyTherapyData") or []
+        if not isinstance(days, list):
+            raise ParsingError("Error getting Daily Therapy Data. Returned nights are not a list")
+        return [dict(_required_mapping(day, "Error getting Daily Therapy Data. Returned night is not a mapping")) for day in days]

@@ -14,6 +14,9 @@ CONF_TEMPERATURE_ENTITY = "temperature_entity"
 CONF_HUMIDITY_ENTITY = "humidity_entity"
 
 UPDATE_INTERVAL = timedelta(minutes=30)
+# The nights whose sessions are read from myAir on every poll, and on the first one after a start.
+SESSION_DAYS = 30
+FIRST_SESSION_DAYS = 90
 # myAir announces when a maintenance break ends; the next refresh waits until a little after it.
 OUTAGE_RETRY_MARGIN_S = 60
 

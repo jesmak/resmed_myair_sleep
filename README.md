@@ -14,11 +14,10 @@ A ResMed CPAP, such as an AirSense 10 or 11, uploads each night to ResMed's myAi
 night's usage, AHI, mask leak and sleep score. This integration logs in to the same account and brings those nights
 into Home Assistant.
 
-A night in myAir has no start or end time. The integration keeps every night it has seen in its own storage, without
-a limit, and works out when the night's session was from the machine's uploads.
-With a temperature and a humidity sensor chosen for the bedroom, it also keeps their average, lowest and highest
-values over each night's session, read from Home Assistant's recorder, so the room's conditions can be compared with
-how the nights went.
+The integration keeps every night it has seen in its own storage, without a limit, each with its session's start and end
+when they are known. With a temperature and a humidity sensor chosen for the bedroom, it also keeps their average,
+lowest and highest values over each night's session, read from Home Assistant's recorder, so the room's conditions can
+be compared with how the nights went.
 
 The sensors show the latest night. The integration comes with a dashboard card that draws the stored nights, with
 last night, the nights over weeks and months, and AHI against the bedroom's temperature or humidity.
@@ -89,15 +88,19 @@ The temperatures are in the unit of the chosen sensor.
 
 ### The session and the room's conditions
 
-A myAir night has no start or end time. The machine uploads to myAir when the mask comes off, so the integration sets
-the newest night's start as the machine's last upload minus the night's usage, and its end as the start plus the
-usage. Time with the mask off in the middle of the night isn't counted, so after a break the start comes out later than
-it really was. A start is set only from an upload on the night's date or the next day, so the nights from before the
-integration was set up have no session.
+A night's session runs from the first time the mask was put on to the last time it came off, as myAir has them. A break
+in the middle of the night is a part of it, so the session can be longer than the usage. The integration asks myAir for
+the last 30 days on every poll, and for the last 90 days when Home Assistant starts. The times myAir gives replace the
+ones a stored night has.
 
-When a night's session is set or its usage grows, the integration reads the recorder's history of the bedroom's
-sensors over the session and keeps the result with the night. The recorder keeps 10 days by default, so a night
-imported later than that gets no conditions.
+When myAir gives no times for the newest night, they are estimated from the machine's last upload. The start is the
+upload minus the night's usage, and the end is the start plus the usage. The estimate is late by the time the machine
+waited before it uploaded, and it leaves out the breaks. It is made only from an upload on the night's date or the next
+day, so an older night without times from myAir has no session.
+
+When a night's session is set or changes, the integration reads the recorder's history of the bedroom's sensors over
+the session and keeps the result with the night. The recorder keeps 10 days by default, so a night older than that gets
+no conditions, and one that has them already keeps them.
 
 ## Actions
 
@@ -106,7 +109,7 @@ imported later than that gets no conditions.
 | `resmed_myair_sleep.import_nights` | Adds nights kept elsewhere to the stored nights |
 
 It takes `config_entry_id`, the integration's entry, and `nights`, a list of nights, each with its `date` and any of
-the fields a stored night has (below). A value already stored is never replaced. When a night gets a start and usage
+the fields a stored night has (below). An import never replaces a value already stored. When a night gets a start and usage
 but no end, its end is set as the start plus the usage. When it gets a session but no room's conditions, they are read
 from the recorder, as for the nights myAir gives. Times need their UTC offset. The action returns
 `nights_changed`, the number of nights it added to or changed.

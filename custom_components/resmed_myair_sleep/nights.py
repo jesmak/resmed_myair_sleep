@@ -8,6 +8,8 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from typing import Any
 
+from homeassistant.util import dt as dt_util
+
 from .models import MyAirSleepRecord
 
 # myAir's field → the night's field.
@@ -51,14 +53,54 @@ COMPLIANT_MINUTES = 240
 COMPLIANCE_DAYS = 30
 
 
-def merge_records(nights: dict[str, dict[str, Any]], records: Iterable[MyAirSleepRecord], report_time: datetime | None) -> set[str]:
-    """Update `nights` in place from myAir's records and return the dates whose night changed.
+# A session's start and end.
+type Session = tuple[datetime, datetime]
 
-    The newest night with usage gets its start once, as the machine's last upload minus the usage: the machine
-    uploads when the mask comes off. Every night with a start gets its end as the start plus the usage, which
-    leaves out any time the mask was off in between.
+
+def read_sessions(days: Iterable[dict[str, Any]]) -> dict[str, Session]:
+    """Return the first time the mask was put on and the last time it came off on each night, by the night's date.
+
+    The therapy's own starts and stops aren't used, as the machine can also be started without the mask. A power cut
+    ends a session without a `maskOff`. A night whose mask is still on after its last event is left out, as its end
+    isn't known.
+    """
+    sessions: dict[str, Session] = {}
+    for day in days:
+        events = []
+        for event in day.get("therapyStatusEvents") or []:
+            at = dt_util.parse_datetime(event.get("date") or "")
+            if at is not None and at.tzinfo is not None:
+                events.append((dt_util.as_local(at).replace(microsecond=0), event.get("eventType")))
+        start: datetime | None = None
+        end: datetime | None = None
+        mask_on = False
+        for at, kind in sorted(events, key=lambda event: event[0]):
+            if kind == "maskOn":
+                start = start or at
+                mask_on = True
+            elif kind in ("maskOff", "powerOff") and mask_on:
+                end = at
+                mask_on = False
+        if start and end and not mask_on:
+            sessions[day["date"]] = (start, end)
+    return sessions
+
+
+def merge_records(
+    nights: dict[str, dict[str, Any]],
+    records: Iterable[MyAirSleepRecord],
+    report_time: datetime | None,
+    sessions: dict[str, Session],
+) -> set[str]:
+    """Update `nights` in place from myAir's records and sessions, and return the dates whose night changed.
+
+    A night's session replaces the start and end it has. Without one they are estimated: the newest night with usage
+    gets its start once, as the machine's last upload minus the usage, and its end is the start plus the usage. The
+    estimate is late by the time the machine waits before it uploads, and leaves out any time the mask was off in
+    between.
     """
     changed: set[str] = set()
+    to_estimate: set[str] = set()
     for record in records:
         # myAir lists a day without a record as an item without a patient ID.
         if record.start_date is None or record.raw.get("sleepRecordPatientId") is None:
@@ -71,6 +113,8 @@ def merge_records(nights: dict[str, dict[str, Any]], records: Iterable[MyAirSlee
             if value is not None and night.get(field) != value:
                 night[field] = value
                 changed.add(key)
+                if field == "usage_minutes":
+                    to_estimate.add(key)
 
     used = [key for key, night in nights.items() if night.get("usage_minutes")]
     if used and report_time is not None:
@@ -81,9 +125,15 @@ def merge_records(nights: dict[str, dict[str, Any]], records: Iterable[MyAirSlee
         if newest.get("start") is None and night_date <= report_time.date() <= night_date + timedelta(days=1):
             newest["start"] = (report_time - timedelta(minutes=newest["usage_minutes"])).isoformat()
             changed.add(newest["date"])
+            to_estimate.add(newest["date"])
 
-    for key in changed:
+    for key in to_estimate:
         set_end(nights[key])
+    for key in nights.keys() & sessions.keys():
+        start, end = (time.isoformat() for time in sessions[key])
+        if (nights[key].get("start"), nights[key].get("end")) != (start, end):
+            nights[key].update(start=start, end=end)
+            changed.add(key)
     return changed
 
 

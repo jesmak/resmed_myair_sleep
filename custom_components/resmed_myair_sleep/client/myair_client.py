@@ -1,8 +1,8 @@
 """Client contracts and exceptions shared by myAir transport implementations."""
 
 from abc import ABC, abstractmethod
-from datetime import datetime
-from typing import NamedTuple
+from datetime import date, datetime
+from typing import Any, NamedTuple
 
 from ..models import MyAirDevice, MyAirSleepRecord
 
@@ -87,4 +87,17 @@ class MyAirClient(ABC):
         Returns:
             list[MyAirSleepRecord]: Typed sleep records ordered as returned by the
                 transport implementation.
+        """
+
+    @abstractmethod
+    async def get_therapy_days(self, start: date, end: date) -> list[dict[str, Any]]:
+        """Fetch each night's timestamped therapy events.
+
+        Args:
+            start (date): First night to fetch.
+            end (date): Last night to fetch.
+
+        Returns:
+            list[dict[str, Any]]: Nights with their ``date`` and ``therapyStatusEvents``,
+                empty when myAir has none for the account.
         """

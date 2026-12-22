@@ -2177,3 +2177,17 @@ async def test_an_unmapped_error_keeps_secrets_out_of_its_message() -> None:
 
     assert "session-secret-value" not in str(raised.value)
     assert "matti.meikalainen@example.com" not in str(raised.value)
+
+
+async def test_therapy_days_are_asked_by_date_and_may_be_missing(
+    config_na: MyAirConfig, session: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = RESTClient(config_na, session)
+    day = {"date": "2026-03-10", "therapyStatusEvents": []}
+    query = AsyncMock(return_value={"data": {"getPatientWrapper": {"dailyTherapyData": [day]}}})
+    monkeypatch.setattr(client, "_gql_query", query)
+    assert await client.get_therapy_days(dt.date(2026, 3, 1), dt.date(2026, 3, 10)) == [day]
+    assert 'startDate: "2026-03-01", endDate: "2026-03-10"' in query.await_args.args[1]
+
+    query.return_value = {"data": {"getPatientWrapper": {"dailyTherapyData": None}}}
+    assert await client.get_therapy_days(dt.date(2026, 3, 1), dt.date(2026, 3, 10)) == []
