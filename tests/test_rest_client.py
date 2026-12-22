@@ -6,7 +6,7 @@ from typing import Never
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from aiohttp import ClientResponse
+from aiohttp import ClientError, ClientResponse, ConnectionTimeoutError
 from aiohttp.http_exceptions import HttpProcessingError
 from multidict import CIMultiDict
 
@@ -2146,6 +2146,21 @@ async def test_a_refused_authorize_step_keeps_the_session_token_out_of_its_error
     assert raised.value.code == 400
     assert "session-secret-value" not in str(raised.value)
     # Home Assistant prints a chained error in the traceback, a context included.
+    assert raised.value.__cause__ is None
+    assert raised.value.__context__ is None
+
+
+async def test_a_connection_timeout_keeps_the_session_token_out_of_its_error(config_na: MyAirConfig, session: MagicMock) -> None:
+    client = RESTClient(config_na, session)
+    client._auth._session_token = "session-secret-value"
+    session.get.side_effect = ConnectionTimeoutError(
+        "Connection timeout to host https://resmed-ext-1.okta.com/oauth2/authorize?sessionToken=session-secret-value"
+    )
+
+    with pytest.raises(ClientError, match="ConnectionTimeoutError") as raised:
+        await client._auth._get_access_token()
+
+    assert "session-secret-value" not in str(raised.value)
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
 

@@ -13,7 +13,7 @@ from http.cookies import SimpleCookie
 from typing import Any
 from urllib.parse import DefragResult, parse_qs, urldefrag
 
-from aiohttp import ClientResponse, ClientResponseError, ClientSession
+from aiohttp import ClientError, ClientResponse, ClientResponseError, ClientSession
 from aiohttp.http_exceptions import HttpProcessingError
 from multidict import CIMultiDict
 
@@ -719,7 +719,7 @@ class MyAirAuthSession:
             _safe_auth_log_payload(params_query),
         )
 
-        failed_status: int | None = None
+        failure: Exception | None = None
         try:
             async with self._session.get(
                 authorize_url,
@@ -733,11 +733,14 @@ class MyAirAuthSession:
                 if location is None:
                     raise ParsingError("Unable to get location from code_res")
         except ClientResponseError as err:
-            # The error's text names the URL, and with it the session token, so it is raised outside the handler, where
-            # it isn't chained as the context either.
-            failed_status = err.status
-        if failed_status is not None:
-            raise HttpProcessingError(code=failed_status, message=f"authorize step answered with status {failed_status}")
+            # The error's text names the URL, and with it the session token, so another is raised outside the handler,
+            # where this one isn't chained as the context either.
+            failure = HttpProcessingError(code=err.status, message=f"authorize step answered with status {err.status}")
+        except ClientError as err:
+            # A connection that times out names the URL too.
+            failure = ClientError(f"authorize step failed with {type(err).__name__}")
+        if failure is not None:
+            raise failure
         fragment: DefragResult = urldefrag(location)
         # Pull the code out of the location header fragment
         code_values: list[str] = parse_qs(fragment.fragment).get("code", [])
