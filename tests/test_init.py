@@ -1,5 +1,6 @@
 """Setup end to end with a mocked myAir (the nights, the room's conditions, sensors, import and websocket), and the coordinator's errors."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -304,3 +305,44 @@ async def test_failing_therapy_events_leave_the_estimate(hass: HomeAssistant, fr
     client.get_therapy_days.assert_awaited_with(today - timedelta(days=FIRST_SESSION_DAYS), today)
     await coordinator._async_update_data()
     client.get_therapy_days.assert_awaited_with(today - timedelta(days=SESSION_DAYS), today)
+
+
+async def test_renamed_room_sensors_are_followed(recorder_mock, hass: HomeAssistant, entry):
+    registry = er.async_get(hass)
+    registry.async_get_or_create("sensor", "test", "temperature", suggested_object_id="bedroom_temperature")
+    entry.add_to_hass(hass)
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=make_client()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        # Twice, as the new ID is followed only once the entry has been reloaded.
+        for old, new in (("bedroom_temperature", "room_temperature"), ("room_temperature", "attic_temperature")):
+            registry.async_update_entity(f"sensor.{old}", new_entity_id=f"sensor.{new}")
+            await hass.async_block_till_done()
+            assert entry.options == {CONF_TEMPERATURE_ENTITY: f"sensor.{new}", CONF_HUMIDITY_ENTITY: "sensor.bedroom_humidity"}
+
+
+async def test_a_rename_during_a_reload_or_an_outage_is_followed(recorder_mock, hass: HomeAssistant, entry):
+    registry = er.async_get(hass)
+    for kind in ("temperature", "humidity"):
+        registry.async_get_or_create("sensor", "test", kind, suggested_object_id=f"bedroom_{kind}")
+    entry.add_to_hass(hass)
+    client = make_client()
+    asked, answers = asyncio.Event(), asyncio.Event()
+
+    async def connect(**_: bool) -> None:
+        asked.set()
+        await answers.wait()
+
+    client.connect = AsyncMock(side_effect=ServiceUnavailableError("down"))
+    with patch("custom_components.resmed_myair_sleep.RESTClient", return_value=client):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        client.connect = AsyncMock(side_effect=connect)
+        registry.async_update_entity("sensor.bedroom_temperature", new_entity_id="sensor.room_temperature")
+        async with asyncio.timeout(5):
+            await asked.wait()
+        registry.async_update_entity("sensor.bedroom_humidity", new_entity_id="sensor.room_humidity")
+        answers.set()
+        await hass.async_block_till_done()
+    assert entry.options == {CONF_TEMPERATURE_ENTITY: "sensor.room_temperature", CONF_HUMIDITY_ENTITY: "sensor.room_humidity"}
+    # Set up again after each rename, the second one's after waiting for the first one's.
+    assert client.connect.call_count == 2

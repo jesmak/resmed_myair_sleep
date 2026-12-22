@@ -23,6 +23,7 @@ from .client.rest_client import RESTClient
 from .const import CONF_DEVICE_TOKEN, CONF_REGION, DOMAIN, STORAGE_VERSION
 from .coordinator import SleepConfigEntry, SleepCoordinator
 from .nights import NIGHT_FIELDS
+from .renames import async_follow_renames
 
 PLATFORMS = [Platform.SENSOR]
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -61,6 +62,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     websocket_api.async_register_command(hass, _ws_nights)
     await async_serve_card(hass)
+    async_follow_renames(hass, DOMAIN)
     return True
 
 

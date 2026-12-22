@@ -1,4 +1,4 @@
-/*! resmed-myair-sleep-card 2.1.0 | MIT License */
+/*! resmed-myair-sleep-card 2.1.1 | MIT License */
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
 var __decorateClass = (decorators, target, key, kind) => {
@@ -914,7 +914,7 @@ function scatter(points, options) {
 }
 
 // src/const.ts
-var CARD_VERSION = "2.1.0";
+var CARD_VERSION = "2.1.1";
 
 // src/format.ts
 var dates = /* @__PURE__ */ new Map();
