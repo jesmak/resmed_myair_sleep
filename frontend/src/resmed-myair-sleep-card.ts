@@ -39,7 +39,7 @@ import { dateFormat, numberFormat } from "./format";
 import type { HomeAssistant } from "./hass";
 import { removedOptions, rowsHeight, validListRows } from "./list-size";
 import { browserLanguage, translate } from "./localize/localize";
-import { fitSegments, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem, segments } from "./look";
+import { closeBeside, fitSegments, lineRest, markBar, measureLine, nothingToShow, placeDialog, problem, segments } from "./look";
 import type { LineFit } from "./look";
 import { AXIS, LAST_NIGHT, SMALL_GAP, SMALL_LABEL, cardHeight, hasHeader, leastRows, rowsFor, titleOf } from "./size";
 import { cardStyles } from "./styles";
@@ -339,7 +339,8 @@ export class ResmedMyairSleepCard extends LitElement {
                           class="look-dialog"
                           aria-label=${this.lineTitle()}
                           @close=${this.dialogClosed}
-                          @click=${this.dialogClick}
+                          @pointerdown=${closeBeside}
+                          @click=${closeBeside}
                       ></dialog>`
                     : nothing
             }
@@ -873,16 +874,6 @@ export class ResmedMyairSleepCard extends LitElement {
         this.renderRoot.querySelector("dialog")?.replaceChildren();
         this.inner = undefined;
         this.renderRoot.querySelector<HTMLElement>(".look-line")?.focus();
-    };
-
-    /** A tap on the backdrop, outside the dialog's box, closes it. */
-    private readonly dialogClick = (event: MouseEvent): void => {
-        const dialog = event.currentTarget as HTMLDialogElement;
-        const box = dialog.getBoundingClientRect();
-        const outside = event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
-        if (event.target === dialog && outside) {
-            dialog.close();
-        }
     };
 
     // ---- The figures' own sensors ----
